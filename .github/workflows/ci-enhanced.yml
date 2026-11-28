@@ -54,11 +54,15 @@ jobs:
         id: rust-version
         run: echo "version=$(rustc --version)" >> $GITHUB_OUTPUT
 
+      # The Solana CLI is installed from the official Anza release script.
+      # There is no `solana-actions/setup-solana` action - that repository does
+      # not exist, so referencing it failed the whole workflow at setup time
+      # with "Unable to resolve action ... repository not found".
       - name: Install Solana CLI
-        uses: solana-actions/setup-solana@v1
-        with:
-          solana-version: v1.18.15
-      
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
       - name: Get Solana version
         id: solana-version
         run: echo "version=$(solana --version)" >> $GITHUB_OUTPUT
@@ -415,15 +419,20 @@ jobs:
     if: always()
     steps:
       - name: Remove outdated artifacts
-        uses: actions/github-script@v6
+        uses: actions/github-script@v7
         with:
           script: |
-            const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
+            // `listWorkflowRunArtifacts` returns `{ data: { artifacts: [...] } }`,
+            // so destructuring `data` directly into `artifacts` yields
+            // `undefined` and the `for...of` throws "artifacts is not iterable",
+            // failing the cleanup job. Read the nested property instead.
+            const response = await github.rest.actions.listWorkflowRunArtifacts({
               owner: context.repo.owner,
               repo: context.repo.repo,
               run_id: context.runId,
             });
-            
+            const artifacts = response?.data?.artifacts ?? [];
+
             for (const artifact of artifacts) {
               if (artifact.name !== 'frontend-build' && artifact.name !== 'solana-program') {
                 await github.rest.actions.deleteArtifact({
