@@ -44,6 +44,20 @@ export async function accountDiscriminator(name: string): Promise<Buffer> {
     .subarray(0, 8);
 }
 
+/**
+ * V-4: Anchor event discriminators are the first 8 bytes of
+ * sha256("event:<Name>"). Matching against them lets activity decoding verify
+ * the event identity from the payload itself instead of guessing from the
+ * surrounding "Program log:" lines.
+ */
+export async function eventDiscriminator(name: string): Promise<Buffer> {
+  const { createHash } = await import("node:crypto");
+  return createHash("sha256")
+    .update(`event:${name}`)
+    .digest()
+    .subarray(0, 8);
+}
+
 export function deriveWalletConfigPdaSync(initialOwner: PublicKey): [PublicKey, number] {
   return PublicKey.findProgramAddressSync(
     [Buffer.from(WALLET_SEED), initialOwner.toBuffer()],

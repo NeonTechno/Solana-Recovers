@@ -12,6 +12,17 @@ export interface ServerConfig {
   rpcUrl: string;
   programId: string;
   port: number;
+  /**
+   * V-2: CORS allowlist for browser clients. Empty means no cross-origin
+   * browser access at all. Production MUST set REKEY_CORS_ORIGINS to the
+   * exact frontend origin(s); frontend and backend deployment settings have
+   * to agree (see render.yaml).
+   */
+  corsOrigins: string[];
+  /** V-2: per-IP rate limits, requests per minute. */
+  rateLimitPerMinute: number;
+  rateLimitAiPerMinute: number;
+  rateLimitPlanPerMinute: number;
   ai: {
     baseUrl: string;
     apiKey: string;
@@ -53,6 +64,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     rpcUrl: pick(env.SOLANA_RPC_URL, defaultRpc)!,
     programId: pick(env.REKEY_PROGRAM_ID, PROGRAM_ID_STRING)!,
     port: Number(pick(env.PORT, "8787")),
+    corsOrigins: (env.REKEY_CORS_ORIGINS ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => value.length > 0),
+    rateLimitPerMinute: Number(pick(env.REKEY_RATE_LIMIT_RPM, "120")),
+    rateLimitAiPerMinute: Number(pick(env.REKEY_RATE_LIMIT_AI_RPM, "10")),
+    rateLimitPlanPerMinute: Number(pick(env.REKEY_RATE_LIMIT_PLAN_RPM, "30")),
     ai: {
       baseUrl,
       apiKey,

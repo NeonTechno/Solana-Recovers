@@ -226,6 +226,50 @@ export async function callProvider(
   }
 }
 
+/**
+ * V-AI output safeguards.
+ *
+ * 1. The model must never claim a transaction succeeded or was executed, and
+ *    must never claim a recovery was authorized: only the on-chain program,
+ *    after the required signatures and timelock, changes wallet state.
+ * 2. The model only sees redacted structured facts, so any claim of action by
+ *    the assistant itself is rewritten to the honest limitation.
+ * 3. Output is length-capped and always labelled non-authoritative.
+ */
+const BANNED_CLAIMS: Array<{ pattern: RegExp; replacement: string }> = [
+  {
+    pattern: /[^.!?]*\btransaction (?:has been |was )?(?:executed|confirmed|succeeded|successful)\b[^.!?]*[.!?]?/gi,
+    replacement:
+      "No transaction has been confirmed on-chain. Only the ReKey program, after the required guardian signatures and the timelock, changes wallet state.",
+  },
+  {
+    pattern: /[^.!?]*\brecovery (?:has been |was )?(?:executed|approved|authorized|authorised|completed)\b[^.!?]*[.!?]?/gi,
+    replacement:
+      "No recovery has been confirmed on-chain. Only the ReKey program, after the required guardian signatures and the timelock, authorizes a recovery.",
+  },
+  {
+    pattern: /\bI (?:have |just )?(?:approved|authorized|authorised|executed|signed|submitted)\b[^.!?]*[.!?]?/gi,
+    replacement:
+      "I cannot approve, sign, submit or execute anything. Every action requires an explicit signature in your own wallet.",
+  },
+];
+
+const MAX_REPLY_LENGTH = 4000;
+
+export function safeguardReply(raw: string): string {
+  let safe = typeof raw === "string" ? raw : "";
+  for (const rule of BANNED_CLAIMS) {
+    safe = safe.replace(rule.pattern, rule.replacement);
+  }
+  safe = safe.slice(0, MAX_REPLY_LENGTH).trim();
+  const notice =
+    "AI-generated advice — non-authoritative. This assistant can be wrong; only the on-chain ReKey program and your own wallet signatures decide anything.";
+  if (!safe.toLowerCase().includes("non-authoritative")) {
+    safe = `${safe}\n\n${notice}`;
+  }
+  return safe;
+}
+
 export function extractContent(payload: unknown): string | null {
   if (typeof payload !== "object" || payload === null) return null;
   const choices = (payload as { choices?: unknown }).choices;
@@ -314,7 +358,9 @@ export function localAssessment(intent: AiIntent, context: AssistantContext): st
 
 export function toReply(outcome: AiOutcome): AiAssistantReply {
   return {
-    reply: outcome.reply,
+    // V-AI: every reply — provider or deterministic fallback — passes through
+    // the output safeguards and carries the non-authoritative label.
+    reply: safeguardReply(outcome.reply),
     degraded: outcome.degraded,
     provider: outcome.provider,
     model: outcome.model,
