@@ -532,6 +532,7 @@ pub struct ExecuteRecovery<'info> {
 #[derive(Accounts)]
 pub struct CancelRecovery<'info> {
     #[account(
+        mut,
         seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
         bump = wallet_config.bump,
         constraint = wallet_config.owner == owner.key() @ RecoveryError::Unauthorized
@@ -554,6 +555,7 @@ pub struct CancelRecovery<'info> {
 #[derive(Accounts)]
 pub struct ExpireRecovery<'info> {
     #[account(
+        mut,
         seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
         bump = wallet_config.bump
     )]
