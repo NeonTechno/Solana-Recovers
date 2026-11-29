@@ -298,34 +298,34 @@ function App() {
             <section className="quest-deck" aria-labelledby="quest-deck-title">
               <div className="quest-deck-heading">
                 <div>
-                  <span className="section-kicker">LIFELINE QUEST BOARD</span>
-                  <h2 id="quest-deck-title">Make your next move count.</h2>
-                  <p>Explore the recovery tools at your own pace. Each mission opens a real product surface — demo states stay clearly labelled.</p>
+                  <span className="section-kicker">GET STARTED</span>
+                  <h2 id="quest-deck-title">Explore ReKey</h2>
+                  <p>Choose a section to manage guardians, review recovery, inspect activity or view rewards. Demo actions are always labelled.</p>
                 </div>
-                <span className="quest-deck-tag"><span /> DEVNET EXPLORER</span>
+                <span className="quest-deck-tag"><span /> DEVNET</span>
               </div>
               <div className="quest-grid">
                 <button className="quest-card quest-card-guardians" type="button" onClick={() => selectTab("guardians")}>
                   <span className="quest-card-art"><Users size={30} strokeWidth={1.6} aria-hidden="true" /></span>
-                  <span className="quest-card-meta"><span>MISSION 01</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <span className="quest-card-meta"><span>GUARDIANS</span><span className="quest-open">VIEW <ChevronRight size={12}/></span></span>
                   <strong>Build your circle</strong>
                   <small>Explore guardian roles and the 2-of-3 approval model.</small>
                 </button>
                 <button className="quest-card quest-card-recovery" type="button" onClick={() => selectTab("recovery")}>
                   <span className="quest-card-art"><RefreshCw size={30} strokeWidth={1.6} aria-hidden="true" /></span>
-                  <span className="quest-card-meta"><span>MISSION 02</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <span className="quest-card-meta"><span>RECOVERY</span><span className="quest-open">VIEW <ChevronRight size={12}/></span></span>
                   <strong>Run a recovery drill</strong>
                   <small>Try the clearly marked sandbox before any real recovery action.</small>
                 </button>
                 <button className="quest-card quest-card-rewards" type="button" onClick={() => selectTab("rewards")}>
                   <span className="quest-card-art"><Award size={30} strokeWidth={1.6} aria-hidden="true" /></span>
-                  <span className="quest-card-meta"><span>MISSION 03</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <span className="quest-card-meta"><span>REWARDS</span><span className="quest-open">VIEW <ChevronRight size={12}/></span></span>
                   <strong>Check your resilience</strong>
                   <small>Inspect the deterministic score and available milestones.</small>
                 </button>
                 <button className="quest-card quest-card-activity" type="button" onClick={() => selectTab("activity")}>
                   <span className="quest-card-art"><Activity size={30} strokeWidth={1.6} aria-hidden="true" /></span>
-                  <span className="quest-card-meta"><span>MISSION 04</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <span className="quest-card-meta"><span>ACTIVITY</span><span className="quest-open">VIEW <ChevronRight size={12}/></span></span>
                   <strong>Read the signals</strong>
                   <small>Review wallet activity and recovery events from the API.</small>
                 </button>
