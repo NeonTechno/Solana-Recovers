@@ -1,4 +1,6 @@
-# DevOps Environment Requirements — ReKey (Solana Recovers)
+# DevOps Environment Requirements — ReKey (historical snapshot)
+
+> **Historical environment snapshot from 2026-11-27.** This file records toolchain observations and deployment blockers from that date; it is not a live machine inventory. Re-check installed versions, binary paths, repository state and CI before following commands. The repository is now public, so the old repository-visibility blocker below is obsolete.
 
 **Agent:** Vibe (Integration/DevOps)  
 **Date:** 2026-11-27  
@@ -220,9 +222,9 @@ solana program show --url devnet <PROGRAM_ID>
 | Node.js 22.x | ✅ | System | Installed |
 | .gitignore | ✅ | Vibe | Fixed, needs propagation |
 | CI fmt gate | ✅ | Vibe | Fixed, needs lib.rs formatting |
-| SBF build | ⏳ | Hermes | In progress (11+ hours) |
+| SBF build | ⏳ | Release gate | Not verified by current GitHub Actions CI |
 | Devnet deployment | ⏳ | Codex | Waiting for build + auth |
-| Repo public | ❌ | Human | **BLOCKER** |
+| Repo public | ✅ | GitHub | Public repository verified 2026-11-29 |
 
 ---
 
