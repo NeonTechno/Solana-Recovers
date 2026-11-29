@@ -99,6 +99,23 @@ test("Firecrawl enrichment only accepts HTTPS results with an exact program ID m
   assert.equal(calls, 1, "cached scans do not spend repeated Firecrawl credits");
 });
 
+
+test("wallet risk API applies a dedicated per-client rate limit", async () => {
+  const connection = {
+    getSignaturesForAddress: async () => [],
+    getParsedTransactions: async () => [],
+  } as unknown as Connection;
+  const app = await buildServer({ config: configWithKey(), connection });
+  const url = "/api/wallet/" + OWNER.toBase58() + "/risk";
+  const responses = [];
+  for (let index = 0; index < 7; index += 1) {
+    responses.push(await app.inject({ method: "GET", url }));
+  }
+  assert.equal(responses[5].statusCode, 200);
+  assert.equal(responses[6].statusCode, 429);
+  await app.close();
+});
+
 test("wallet risk API rejects invalid addresses and serves a valid read-only scan", async () => {
   const connection = {
     getSignaturesForAddress: async () => [],
