@@ -438,10 +438,10 @@ test("expiring a request that has not expired is rejected with not_expired", asy
   await app.close();
 });
 
-test("initiating while a request is already active warns about the conflict", async () => {
+test("initiating while a request is active is rejected by preflight", async () => {
   const { state, app } = await makeApp();
-  const { walletConfig } = installWallet(state, { ...WALLET, nextNonce: 2 });
-  installRequest(state, walletConfig, { nonce: 0, status: "Pending" });
+  const { walletConfig } = installWallet(state, { ...WALLET, nextNonce: 2, activeRecoveryNonce: 1 });
+  installRequest(state, walletConfig, { nonce: 1, status: "Pending" });
   const response = await app.inject({
     method: "POST",
     url: "/api/recovery/plan",
@@ -449,16 +449,11 @@ test("initiating while a request is already active warns about the conflict", as
       wallet: OWNER.toBase58(),
       action: "initiate",
       actor: GUARDIAN_A.toBase58(),
-      newOwner: GUARDIAN_B.toBase58(),
+      newOwner: new PublicKey(new Uint8Array(32).fill(8)).toBase58(),
     },
   });
-  assert.equal(response.statusCode, 200);
-  const body = response.json();
-  assert.equal(body.advisoryOnly, true);
-  assert.ok(
-    body.warnings.some((w: string) => /already active/.test(w)),
-    "the plan must warn about the already-active request",
-  );
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.json().error.code, "recovery_already_active");
   await app.close();
 });
 
