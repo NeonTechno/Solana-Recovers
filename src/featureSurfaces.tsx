@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import {
   Activity, ArrowRight, Award, Bot, Check, ChevronRight, CircleAlert, Clock3,
   Copy, ExternalLink, KeyRound, LifeBuoy, LoaderCircle, LockKeyhole, MessageCircle,
-  RefreshCw, ShieldAlert, Sparkles, Terminal, Users, X, Zap,
+  RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Terminal, Users, X, Zap,
 } from "lucide-react";
 import {
   PublicKey,
@@ -30,7 +30,6 @@ import type {
   RecoveryRequestView,
   RewardsResponse,
 } from "./api/types";
-import { AsciiMark } from "./ascii/AsciiArt";
 import { buildRecoveryInstruction } from "./security/recoveryTransaction";
 import { simulateSignedTransaction, type SimulationReview } from "./security/transactionSimulation";
 
@@ -126,7 +125,7 @@ function AddressWithCopy({ address, label }: { address: string; label: string })
 function WalletPrompt({ onNavigate }: Pick<SurfaceProps, "onNavigate">) {
   return (
     <div className="surface-empty">
-      <AsciiMark />
+      <ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" />
       <strong>Connect a Devnet wallet to begin</strong>
       <p>These views read public wallet and recovery information from the ReKey API. No seed phrase or private key is needed.</p>
       <button className="secondary-button" type="button" onClick={() => onNavigate("overview")}>Go to wallet connection <ChevronRight size={15} aria-hidden="true" /></button>
@@ -153,7 +152,7 @@ function WalletNotConfigured({ onNavigate, compact = false }: { onNavigate: (tab
   return (
     <div className={`setup-card ${compact ? "setup-card-compact" : ""}`} role="status">
       <div className="setup-card-head">
-        <AsciiMark className="setup-mark" />
+        <ShieldCheck size={22} className="empty-icon-mark setup-mark" aria-hidden="true" />
         <div>
           <span className="section-kicker">NO REKEY WALLET YET</span>
           <h3>This address is ready for setup</h3>
@@ -243,7 +242,7 @@ function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProp
         {resource.loading && <SkeletonList />}
         {resource.error && resource.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} />}
         {resource.error && resource.errorCode !== "wallet_not_found" && <ResourceError error={resource.error} retry={resource.retry} />}
-        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
+        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
         {!resource.loading && !resource.error && Boolean(resource.data?.length) && <ol className="activity-list">
           {resource.data?.map(event => {
             const eventLabel = event.type.replace(/_/g, " ");
@@ -850,7 +849,7 @@ function RecoverySurface({ address, health, apiStatus, onNavigate, onWalletAddre
         {requests.loading && <SkeletonList rows={2} />}
         {requests.error && requests.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} compact={requestList.length > 0} />}
         {requests.error && requests.errorCode !== "wallet_not_found" && <ResourceError error={requests.error} retry={requests.retry} />}
-        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
+        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
         {requestList.length > 0 && <div className="live-request-list">{requestList.map(request => <RecoveryRequestCard key={request.request} request={request} owner={activeOwner} signerAddress={publicKey?.toBase58() ?? null} busy={preparing || submitting} onAction={requestAction} />)}</div>}
         {wallet.error && wallet.errorCode !== "wallet_not_found" && <div className="advisory-note"><CircleAlert size={14} aria-hidden="true" />Wallet summary unavailable: {wallet.error} Owner-only controls stay hidden until the API responds.</div>}
         <form className="initiate-recovery-form" onSubmit={startRecovery}>
