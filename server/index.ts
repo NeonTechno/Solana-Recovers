@@ -217,17 +217,22 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
 
     let aiReachable = false;
     if (config.ai.configured) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        const response = await fetch(`${config.ai.baseUrl.replace(/\/$/, "")}/models`, {
-          headers: { Authorization: `Bearer ${config.ai.apiKey}` },
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        aiReachable = response.ok;
-      } catch {
-        aiReachable = false;
+      for (const provider of config.ai.providers) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 5000);
+          const response = await fetch(`${provider.baseUrl.replace(/\/$/, "")}/models`, {
+            headers: { Authorization: `Bearer ${provider.apiKey}` },
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (response.ok) {
+            aiReachable = true;
+            break;
+          }
+        } catch {
+          // Try the next provider in the fallback chain.
+        }
       }
     }
 
@@ -403,6 +408,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
         apiKey: config.ai.apiKey,
         model: config.ai.model,
         timeoutMs: 20_000,
+        providers: config.ai.providers,
       },
       intent,
       question,

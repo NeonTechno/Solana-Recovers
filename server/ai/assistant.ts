@@ -35,11 +35,20 @@ export interface AssistantContext {
   vaultBalanceLamports: number;
 }
 
+export interface AiProviderEndpoint {
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface AiConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
   timeoutMs: number;
+  /** Optional ordered fallback chain; defaults to the single primary provider. */
+  providers?: AiProviderEndpoint[];
 }
 
 export type AiFailureReason =
@@ -137,10 +146,16 @@ export async function callProvider(
   intent: AiIntent,
   question: string,
   context: AssistantContext,
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
 ): Promise<AiOutcome> {
   const contextUsed = [...CONTEXT_FIELDS_USED];
 
-  if (!config.apiKey || config.apiKey.trim().length === 0) {
+  const endpoints: AiProviderEndpoint[] =
+    config.providers && config.providers.length > 0
+      ? config.providers
+      : [{ name: "primary", baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.model }];
+
+  if (endpoints.every((endpoint) => !endpoint.apiKey || endpoint.apiKey.trim().length === 0)) {
     return {
       reply: localAssessment(intent, context),
       degraded: true,
@@ -158,42 +173,53 @@ export async function callProvider(
     };
   }
 
-  try {
-    return await providerBreaker.execute(() =>
-      callProviderOnce(config, intent, question, context, contextUsed),
-    );
-  } catch (error) {
-    if (error instanceof BreakerOpenError) {
-      return {
-        reply: localAssessment(intent, context),
-        degraded: true,
-        contextUsed,
-        reason: "circuit_open",
-      };
+  // Fallback chain: a provider that fails transiently or returns unusable
+  // output hands over to the next one; the last outcome wins. A healthy
+  // answer from any provider is returned immediately.
+  let lastDegraded: AiOutcome | null = null;
+  let lastTransient: ProviderTransientError | null = null;
+  for (const endpoint of endpoints) {
+    if (!endpoint.apiKey || endpoint.apiKey.trim().length === 0) continue;
+    try {
+      const outcome = await providerBreaker.execute(() =>
+        callProviderOnce(endpoint, intent, question, context, contextUsed, fetchImpl, config.timeoutMs),
+      );
+      if (!outcome.degraded) return outcome;
+      lastDegraded ??= outcome;
+    } catch (error) {
+      if (error instanceof BreakerOpenError) {
+        return {
+          reply: localAssessment(intent, context),
+          degraded: true,
+          contextUsed,
+          reason: "circuit_open",
+        };
+      }
+      if (error instanceof ProviderTransientError) {
+        lastTransient = error;
+        continue;
+      }
+      lastTransient = new ProviderTransientError("unreachable");
     }
-    if (error instanceof ProviderTransientError) {
-      return {
-        reply: localAssessment(intent, context),
-        degraded: true,
-        contextUsed,
-        reason: error.reason,
-      };
-    }
-    return {
-      reply: localAssessment(intent, context),
-      degraded: true,
-      contextUsed,
-      reason: "unreachable",
-    };
   }
+
+  if (lastDegraded) return lastDegraded;
+  return {
+    reply: localAssessment(intent, context),
+    degraded: true,
+    contextUsed,
+    reason: lastTransient?.reason ?? "unreachable",
+  };
 }
 
 async function callProviderOnce(
-  config: AiConfig,
+  config: AiProviderEndpoint,
   intent: AiIntent,
   question: string,
   context: AssistantContext,
   contextUsed: string[],
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
 ): Promise<AiOutcome> {
   const { system, user } = buildPrompt(intent, question, context);
 
@@ -206,9 +232,9 @@ async function callProviderOnce(
 
   for (let attempt = 1; attempt <= AI_MAX_ATTEMPTS; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      const response = await fetchImpl(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -280,7 +306,7 @@ async function callProviderOnce(
       return {
         reply: content,
         degraded: false,
-        provider: config.baseUrl,
+        provider: config.name,
         model: config.model,
         contextUsed,
       };

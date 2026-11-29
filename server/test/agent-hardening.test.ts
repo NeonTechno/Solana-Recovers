@@ -377,3 +377,106 @@ test("AI: a persistent 429 exhausts the retry budget and degrades", async () => 
     globalThis.fetch = original;
   }
 });
+
+test("AI: a transient primary failure falls over to the next provider in the chain", async () => {
+  const configWithChain: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://primary.invalid/v1", apiKey: "k1", model: "m1" },
+      { name: "fallback", baseUrl: "https://fallback.invalid/v1", apiKey: "k2", model: "m2" },
+    ],
+  };
+  const calls: string[] = [];
+  const fetchImpl = (async (url: string | URL | Request) => {
+    calls.push(String(url));
+    if (String(url).startsWith("https://primary.invalid")) {
+      throw new Error("connection refused");
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Fallback answered." } }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const outcome = await callProvider(configWithChain, "security_review", "q", aiContext, fetchImpl);
+  assert.equal(calls.length, 3, "the primary retries once before the fallback provider is tried");
+  assert.equal(outcome.degraded, false);
+  assert.equal(outcome.reply, "Fallback answered.");
+  assert.equal(outcome.provider, "fallback");
+});
+
+test("AI: unusable output from the primary also triggers the fallback chain", async () => {
+  const configWithChain: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://primary.invalid/v1", apiKey: "k1", model: "m1" },
+      { name: "kimi", baseUrl: "https://kimi.invalid/v1", apiKey: "k2", model: "m2" },
+    ],
+  };
+  const fetchImpl = (async (url: string | URL | Request) => {
+    if (String(url).startsWith("https://primary.invalid")) {
+      return new Response("<html>not json</html>", { status: 200, headers: { "content-type": "text/html" } });
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Kimi answered." } }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const outcome = await callProvider(configWithChain, "security_review", "q", aiContext, fetchImpl);
+  assert.equal(outcome.degraded, false);
+  assert.equal(outcome.reply, "Kimi answered.");
+  assert.equal(outcome.provider, "kimi");
+});
+
+test("AI: an empty provider chain degrades with missing_key, never throws", async () => {
+  const configNoKeys: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://x.invalid/v1", apiKey: "", model: "m" },
+      { name: "mistral", baseUrl: "https://y.invalid/v1", apiKey: "", model: "m" },
+    ],
+  };
+  const outcome = await callProvider(configNoKeys, "security_review", "q", aiContext);
+  assert.equal(outcome.degraded, true);
+  assert.equal(outcome.reason, "missing_key");
+});
+
+// ------------------------------------------------- Render env var mapping
+
+test("AI config: NVIDIA NIM env vars produce a single-endpoint chain with chat model and no duplicate entries", () => {
+  const config = loadConfig({
+    REKEY_ENV: "devnet",
+    NVIDIA_BASE_URL: "https://integrate.api.nvidia.com/v1",
+    NVIDIA_API_KEY: "nvapi-test",
+    NVIDIA_SAFETY_MODEL: "nvidia/nemotron-content-safety",
+    MISTRAL_MODEL: "mistralai/mistral-large",
+    MINIMAX_MODEL: "minimaxai/minimax-flash",
+    KIMI_MODEL: "moonshotai/kimi-pro",
+    INVOKE_URL: "https://integrate.api.nvidia.com/v1/chat/completions",
+  } as NodeJS.ProcessEnv);
+
+  assert.equal(config.ai.configured, true);
+  assert.equal(config.ai.baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.equal(config.ai.model, "mistralai/mistral-large");
+  assert.equal(config.ai.providers.length, 3);
+  for (const provider of config.ai.providers) {
+    assert.equal(provider.baseUrl, "https://integrate.api.nvidia.com/v1");
+    assert.equal(provider.apiKey, "nvapi-test");
+  }
+  assert.deepEqual(
+    config.ai.providers.map((provider) => provider.model),
+    ["mistralai/mistral-large", "minimaxai/minimax-flash", "moonshotai/kimi-pro"],
+  );
+});
+
+test("AI config: a full INVOKE_URL path is normalized to a base URL", () => {
+  const config = loadConfig({
+    REKEY_ENV: "devnet",
+    INVOKE_URL: "https://integrate.api.nvidia.com/v1/chat/completions",
+    NVIDIA_API_KEY1: "nvapi-test-2",
+  } as NodeJS.ProcessEnv);
+  assert.equal(config.ai.baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.equal(config.ai.configured, true);
+  assert.equal(config.ai.providers[0].apiKey, "nvapi-test-2");
+});
