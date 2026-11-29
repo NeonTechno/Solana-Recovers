@@ -14,7 +14,7 @@ import type { ApiHealth } from "./api/types";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
 import { AsciiField } from "./AsciiField";
 import { CursorHalo } from "./CursorHalo";
-import { AsciiGlyph, AsciiHero } from "./ascii/AsciiArt";
+import { AsciiGlyph } from "./ascii/AsciiArt";
 
 type Tab = "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards";
 type NoticeKind = "info" | "success" | "error";
@@ -291,8 +291,9 @@ function App() {
                 </div>
                 <div className="rk-dashboard-proof"><span><i /> NON-CUSTODIAL BY DESIGN</span><span>✳ DEVNET PREVIEW</span></div>
               </div>
-              <div className="rk-dashboard-hero-art" aria-label="ReKey recovery state machine diagram">
-                <AsciiHero className="hero-state-machine" label="ASCII diagram of the recovery state machine: owner registers a policy, guardians approve, a timelock runs, then execution or cancellation" />
+              <div className="rk-dashboard-hero-art" aria-hidden="true">
+                <div className="rk-hero-brand-mark"><img src="/rekey-logo.jpg" alt="" /></div>
+                <span className="rk-hero-art-label">YOUR WALLET · YOUR TRUST CIRCLE</span>
               </div>
             </section>
             <section className="quest-deck" aria-labelledby="quest-deck-title">
