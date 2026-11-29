@@ -7,12 +7,16 @@
  */
 
 import Fastify, { type FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
 import type { Connection } from "@solana/web3.js";
 import type { ApiErrorBody, RecoveryAction } from "../shared/types.ts";
 import { API_VERSION, assertMainnetBlocked, loadConfig, type ServerConfig } from "./config.ts";
 import { createConnection } from "./solana/read.ts";
 import { RekeyError, RekeyService } from "./services/rekey.ts";
-import { callProvider, localAssessment, toReply, type AiIntent } from "./ai/assistant.ts";
+import { getNetworkIntel } from "./services/networkIntel.ts";
+import { callProvider, toReply, type AiIntent } from "./ai/assistant.ts";
+import { createLogger, describeError } from "./observability/logger.ts";
+import { incrementCounter, observeLatency, snapshotMetrics } from "./observability/metrics.ts";
 
 export interface BuildOptions {
   config?: ServerConfig;
@@ -25,7 +29,18 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
 
   const connection = options.connection ?? createConnection();
   const service = new RekeyService(connection);
-  const app = Fastify({ logger: false });
+  const logger = createLogger("rekey-api", config.cluster);
+  const app = Fastify({
+    logger: false,
+    // Correlation: every request gets a fresh UUID id, echoed back to the
+    // client in the X-Request-Id response header.
+    genReqId: () => randomUUID(),
+    // Phase Five: bounded request size and safe timeouts.
+    bodyLimit: 64 * 1024,
+    connectionTimeout: 10_000,
+    requestTimeout: 30_000,
+    keepAliveTimeout: 30_000,
+  });
 
   // V-2: CORS is an explicit allowlist, never "*". Deployments must set
   // REKEY_CORS_ORIGINS to the exact frontend origin(s); the frontend and
@@ -93,13 +108,35 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     }
   });
 
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("X-Request-Id", request.id);
+  });
+
   app.addHook("onSend", async (_request, reply, payload) => {
     reply.header("X-ReKey-API-Version", API_VERSION);
     return payload;
   });
 
+  app.addHook("onResponse", async (request, reply) => {
+    observeLatency(`${request.method} ${request.url.split("?")[0]}`, reply.elapsedTime);
+    if (reply.statusCode >= 500) {
+      incrementCounter("api_errors", "5xx");
+    } else if (reply.statusCode >= 400) {
+      incrementCounter("api_errors", "4xx");
+    }
+  });
+
   app.setErrorHandler((error, request, reply) => {
+    const requestId = request.id;
+    const operation = `${request.method} ${request.url.split("?")[0]}`;
     if (error instanceof RekeyError) {
+      incrementCounter("api_errors", error.code);
+      logger.warn("request failed", {
+        requestId,
+        operation,
+        errorCode: error.code,
+        context: { status: error.status },
+      });
       const body: ApiErrorBody = {
         error: { code: error.code, message: error.message, details: error.details },
       };
@@ -107,16 +144,56 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     }
     const validation = error as { statusCode?: number; validation?: unknown };
     if (validation?.validation) {
+      incrementCounter("api_errors", "invalid_request");
+      logger.warn("request body failed validation", { requestId, operation, errorCode: "invalid_request" });
       const body: ApiErrorBody = {
         error: { code: "invalid_request", message: "The request body is invalid." },
       };
       return reply.status(400).send(body);
     }
-    request.log.error(error);
+    if (validation?.statusCode === 413 || (error as { code?: string })?.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      incrementCounter("api_errors", "request_too_large");
+      logger.warn("request body exceeded the size limit", { requestId, operation, errorCode: "request_too_large" });
+      const body: ApiErrorBody = {
+        error: { code: "request_too_large", message: "The request body is too large." },
+      };
+      return reply.status(413).send(body);
+    }
+    // Framework-generated 4xx (malformed JSON, unsupported media type, bad
+    // URL parameters) are client errors, never internal errors.
+    const framework = error as { statusCode?: number; code?: string };
+    if (typeof framework?.statusCode === "number" && framework.statusCode >= 400 && framework.statusCode < 500) {
+      incrementCounter("api_errors", "invalid_request");
+      const isBadJson = framework.code === "FST_ERR_CTP_INVALID_JSON";
+      logger.warn("request rejected as invalid", { requestId, operation, errorCode: "invalid_request" });
+      const body: ApiErrorBody = {
+        error: {
+          code: "invalid_request",
+          message: isBadJson ? "The request body is not valid JSON." : "The request could not be processed.",
+        },
+      };
+      return reply.status(400).send(body);
+    }
+    incrementCounter("api_errors", "internal_error");
+    const { errorCode, messageClass } = describeError(error);
+    logger.error("unhandled request error", {
+      requestId,
+      operation,
+      errorCode,
+      context: { errorClass: messageClass },
+    });
+    // Sanitized: the response never contains stack traces or provider output.
     const body: ApiErrorBody = {
       error: { code: "internal_error", message: "Unexpected server error." },
     };
     return reply.status(500).send(body);
+  });
+
+  app.setNotFoundHandler((_request, reply) => {
+    const body: ApiErrorBody = {
+      error: { code: "not_found", message: "No such endpoint." },
+    };
+    return reply.status(404).send(body);
   });
 
   // ---------------------------------------------------------------- health
@@ -174,6 +251,40 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       version: API_VERSION,
       time: Math.floor(Date.now() / 1000),
     };
+  });
+
+  // Phase Five: readiness is separate from liveness — /api/health reports
+  // component state, /api/ready says whether the service can do its job
+  // (RPC reachable AND the ReKey program actually deployed).
+  app.get("/api/ready", async (_request, reply) => {
+    const { rpcReachable, programDeployed } = await service.readiness(config.programId);
+    const ready = rpcReachable && programDeployed;
+    if (!ready) {
+      const body: ApiErrorBody = {
+        error: {
+          code: "not_ready",
+          message: rpcReachable
+            ? "The ReKey program is not deployed on the configured cluster."
+            : "The Solana RPC is unreachable.",
+        },
+      };
+      return reply.status(503).send(body);
+    }
+    return reply.send({ ready: true, cluster: config.cluster, time: Math.floor(Date.now() / 1000) });
+  });
+
+  // In-process metrics snapshot (JSON). Counters are bounded and contain no
+  // user input beyond bounded labels (error codes, tool names, reasons).
+  app.get("/api/metrics", async () => {
+    return { ...snapshotMetrics(), time: Math.floor(Date.now() / 1000) };
+  });
+
+  // Firecrawl-powered advisory network status. Never protocol state: when the
+  // provider is unconfigured or unreachable this returns available:false
+  // instead of a fabricated status, and the route itself still succeeds.
+  app.get("/api/network/status", async () => {
+    const intel = await getNetworkIntel(config);
+    return { ...intel, cluster: config.cluster, time: Math.floor(Date.now() / 1000) };
   });
 
   // ---------------------------------------------------------------- wallet
@@ -297,6 +408,14 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       question,
       context,
     );
+    if (outcome.degraded) {
+      incrementCounter("ai_provider_failures", outcome.reason ?? "unknown");
+      logger.warn("AI provider unavailable; deterministic fallback served", {
+        requestId: request.id,
+        operation: "POST /api/ai/assist",
+        errorCode: outcome.reason,
+      });
+    }
 
     return reply.send(toReply(outcome));
   });
@@ -399,6 +518,20 @@ export async function start(): Promise<void> {
   process.stdout.write(
     `ReKey API listening on http://localhost:${config.port} (cluster=${config.cluster}, program=${config.programId})\n`,
   );
+
+  // Phase Five: graceful shutdown — stop accepting, finish in-flight work,
+  // then exit. Deployments (Render) send SIGTERM on redeploy.
+  const shutdown = async (signal: string): Promise<void> => {
+    process.stdout.write(`ReKey API received ${signal}; shutting down gracefully\n`);
+    try {
+      await app.close();
+      process.exit(0);
+    } catch {
+      process.exit(1);
+    }
+  };
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.once("SIGINT", () => void shutdown("SIGINT"));
 }
 
 const isEntrypoint = process.argv[1]?.includes("server/index");

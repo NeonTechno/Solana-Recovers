@@ -7,8 +7,10 @@ import {
   createRecoveryPlan,
   getActivity,
   getHealth,
+  getNetworkIntel,
   getRecoveryRequests,
   getRewards,
+  getWalletSummary,
 } from "../src/api/client.ts";
 
 const originalFetch = globalThis.fetch;
@@ -97,6 +99,77 @@ test("network failures become a visible typed API error", async () => {
     assert.ok(error instanceof ApiRequestError);
     assert.equal(error.status, 0);
     assert.equal(error.code, "network_error");
+    return true;
+  });
+});
+test("a 429 without an error envelope falls back to a friendly rate-limit message", async () => {
+  globalThis.fetch = async () => new Response("", { status: 429 });
+
+  await assert.rejects(getHealth(), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 429);
+    assert.equal(error.code, "rate_limited");
+    assert.match(error.message, /too many requests/i);
+    return true;
+  });
+});
+
+test("a 5xx without an error envelope falls back to a friendly server-error message", async () => {
+  globalThis.fetch = async () => new Response("<html>502 Bad Gateway</html>", {
+    status: 502,
+    headers: { "content-type": "text/html" },
+  });
+
+  await assert.rejects(getWalletSummary("wallet-address"), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 502);
+    assert.equal(error.code, "server_error");
+    assert.match(error.message, /temporarily unavailable/i);
+    return true;
+  });
+});
+
+test("a 429 keeps the server-provided contract code when one is present", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { code: "rate_limited", message: "Slow down" },
+  }), { status: 429 });
+
+  await assert.rejects(getRewards("wallet-address"), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 429);
+    assert.equal(error.code, "rate_limited");
+    assert.equal(error.message, "Slow down");
+    return true;
+  });
+});
+
+test("network intel returns the advisory contract envelope", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    available: true,
+    status: "operational",
+    headline: "All Solana systems are reported operational.",
+    incidents: [],
+    source: "https://status.solana.com",
+    fetchedAt: 1_700_000_000,
+    advisoryOnly: true,
+    cluster: "devnet",
+    time: 1_700_000_001,
+  }), { status: 200 });
+
+  const intel = await getNetworkIntel();
+  assert.equal(intel.advisoryOnly, true);
+  assert.equal(intel.status, "operational");
+  assert.equal(intel.source, "https://status.solana.com");
+});
+
+test("network intel keeps the graceful unavailable envelope even on 5xx", async () => {
+  globalThis.fetch = async () => new Response("", { status: 503 });
+
+  await assert.rejects(getNetworkIntel(), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 503);
+    assert.equal(error.code, "server_error");
+    assert.match(error.message, /temporarily unavailable/i);
     return true;
   });
 });

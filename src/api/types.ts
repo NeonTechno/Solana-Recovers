@@ -133,6 +133,19 @@ export interface HealthResponse {
 
 export type ApiHealth = HealthResponse;
 
+export interface NetworkIntel {
+  available: boolean;
+  status: "operational" | "degraded" | null;
+  headline: string | null;
+  incidents: string[];
+  source: string;
+  fetchedAt: number | null;
+  advisoryOnly: true;
+  reason?: string;
+  cluster: Cluster;
+  time: number;
+}
+
 export interface RewardsResponse {
   score: ResilienceScore;
   rewards: LifelineReward[];

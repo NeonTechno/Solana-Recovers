@@ -64,11 +64,12 @@ function parse(result: { content: Array<{ text: string }> }): unknown {
   return JSON.parse(result.content[0].text);
 }
 
-test("the gateway advertises exactly the ten documented tools", () => {
+test("the gateway advertises exactly the eleven documented tools", () => {
   const names = TOOLS.map((t) => t.name).sort();
   assert.deepEqual(names, [
     "rekey_get_activity",
     "rekey_get_health",
+    "rekey_get_network_status",
     "rekey_get_recovery_request",
     "rekey_get_resilience_score",
     "rekey_get_rewards",
@@ -103,7 +104,7 @@ test("every tool declares a JSON schema with a required address where relevant",
       required?: string[];
     };
     assert.equal(schema.type, "object");
-    if (tool.name !== "rekey_get_health" && tool.name !== "rekey_get_service_readiness") {
+    if (tool.name !== "rekey_get_health" && tool.name !== "rekey_get_service_readiness" && tool.name !== "rekey_get_network_status") {
       assert.ok(schema.required?.includes("address"), `${tool.name} needs address`);
     }
   }

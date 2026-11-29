@@ -23,6 +23,9 @@ import type {
 import { loadConfig, type ServerConfig } from "../config.ts";
 import { createConnection } from "../solana/read.ts";
 import { RekeyError, RekeyService } from "../services/rekey.ts";
+import { getNetworkIntel } from "../services/networkIntel.ts";
+import { createLogger, describeError } from "../observability/logger.ts";
+import { incrementCounter, observeLatency } from "../observability/metrics.ts";
 
 export const TOOLS = [
   {
@@ -156,6 +159,12 @@ export const TOOLS = [
       "Readiness probe for agents: cluster, program id, RPC reachability and whether the ReKey program is actually deployed on that cluster. Read-only.",
     inputSchema: { type: "object", properties: {}, required: [] },
   },
+  {
+    name: "rekey_get_network_status",
+    description:
+      "Advisory Solana network status scraped from the public status page via Firecrawl. THIRD-PARTY data, not protocol state; may be stale and is unavailable without a configured Firecrawl key. Read-only.",
+    inputSchema: { type: "object", properties: {}, required: [] },
+  },
 ] as const;
 
 export interface McpOptions {
@@ -171,6 +180,7 @@ export function createMcpServer(options: McpOptions = {}): {
   const config = options.config ?? loadConfig();
   const connection = options.connection ?? createConnection();
   const service = new RekeyService(connection);
+  const logger = createLogger("rekey-mcp", config.cluster);
 
   const server = new Server(
     { name: "rekey-mcp-gateway", version: "1.0.0" },
@@ -188,35 +198,17 @@ export function createMcpServer(options: McpOptions = {}): {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params.name;
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
+    const startedAt = Date.now();
 
     try {
       const result = await dispatch(name, args, service, config);
+      observeLatency(`mcp:${name}`, Date.now() - startedAt);
       return {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
       };
     } catch (error) {
-      if (error instanceof RekeyError) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ error: { code: error.code, message: error.message } }),
-            },
-          ],
-        };
-      }
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              error: { code: "unexpected_error", message: String(error) },
-            }),
-          },
-        ],
-      };
+      observeLatency(`mcp:${name}`, Date.now() - startedAt);
+      return toToolErrorResult(name, error, logger);
     }
   });
 
@@ -329,6 +321,10 @@ export async function dispatch(
       };
     }
 
+    case "rekey_get_network_status": {
+      return getNetworkIntel(config);
+    }
+
     case "rekey_get_wallet_health": {
       const address = requireString(args, "address");
       const bundle = await service.loadWallet(address);
@@ -351,6 +347,54 @@ export async function dispatch(
     default:
       throw new RekeyError("unknown_tool", `Unknown tool: ${name}`, 404);
   }
+}
+
+/**
+ * Maps a tool failure to the MCP error envelope. Raw provider output, stack
+ * traces and headers never reach the agent; failures are logged (redacted).
+ */
+export function toToolErrorResult(
+  toolName: string,
+  error: unknown,
+  logger: ReturnType<typeof createLogger>,
+): { isError: true; content: Array<{ type: string; text: string }> } {
+  if (error instanceof RekeyError) {
+    incrementCounter("mcp_tool_failures", error.code);
+    logger.warn("MCP tool failed", {
+      operation: `mcp:${toolName}`,
+      errorCode: error.code,
+      context: { status: error.status },
+    });
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ error: { code: error.code, message: error.message } }),
+        },
+      ],
+    };
+  }
+  incrementCounter("mcp_tool_failures", "unexpected_error");
+  logger.error("MCP tool crashed", {
+    operation: `mcp:${toolName}`,
+    errorCode: describeError(error).errorCode,
+  });
+  return {
+    isError: true,
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          error: {
+            code: "unexpected_error",
+            message:
+              "The tool failed unexpectedly. This is a temporary condition; retrying the same read-only call is safe.",
+          },
+        }),
+      },
+    ],
+  };
 }
 
 function requireString(args: Record<string, unknown>, key: string): string {

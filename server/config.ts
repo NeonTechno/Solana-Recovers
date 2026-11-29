@@ -29,6 +29,15 @@ export interface ServerConfig {
     model: string;
     configured: boolean;
   };
+  /**
+   * Firecrawl (optional): enables the advisory network-intelligence scrape.
+   * Without a key the network status feature degrades to an explicit
+   * not_configured outcome; nothing else in the service depends on it.
+   */
+  firecrawl: {
+    apiKey: string;
+    configured: boolean;
+  };
   version: string;
 }
 
@@ -76,6 +85,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       apiKey,
       model,
       configured: apiKey.length > 0,
+    },
+    firecrawl: {
+      apiKey: pick(env.FIRECRAWL_API_KEY) ?? "",
+      configured: (env.FIRECRAWL_API_KEY ?? "").trim().length > 0,
     },
     version: API_VERSION,
   };
