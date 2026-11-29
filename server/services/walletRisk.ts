@@ -1,9 +1,7 @@
 /**
  * Read-only wallet activity risk scanner.
- *
- * Solana RPC is authoritative for transaction history. Firecrawl is used only
- * to find external web references for unknown program IDs; scraped/search
- * content is untrusted advisory evidence, never a protocol verdict.
+ * Solana RPC supplies transaction history. Firecrawl only enriches unfamiliar
+ * program IDs with external web references; those results are untrusted.
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import type { ServerConfig } from "../config.ts";
@@ -13,7 +11,7 @@ export type RiskSeverity = "high" | "medium" | "low";
 export interface WalletRiskFinding {
   id: string;
   severity: RiskSeverity;
-  category: "token_authority" | "account_closure" | "possible_spam_token" | "unrecognized_program" | "web_report";
+  category: "token_authority" | "account_closure" | "possible_spam_token" | "unrecognized_program" | "web_report" | "failed_transaction";
   title: string;
   detail: string;
   signature?: string;
@@ -89,11 +87,11 @@ async function enrichWithFirecrawl(
     const response = await fetchImpl("https://api.firecrawl.dev/v2/search", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${config.firecrawl.apiKey}`,
+        Authorization: "Bearer " + config.firecrawl.apiKey,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        query: `Solana program IDs ${programIds.join(" ")} scam phishing malicious reports`,
+        query: "Solana program IDs " + programIds.join(" ") + " scam phishing malicious reports",
         limit: 5,
         sources: ["web"],
       }),
@@ -101,7 +99,7 @@ async function enrichWithFirecrawl(
     });
     observeLatency("firecrawl_wallet_risk_search", Date.now() - startedAt);
     if (!response.ok) {
-      incrementCounter("firecrawl_failures", `wallet_risk_http_${response.status}`);
+      incrementCounter("firecrawl_failures", "wallet_risk_http_" + response.status);
       return unavailableIntel("search_failed");
     }
     const payload = await response.json() as {
@@ -117,7 +115,7 @@ async function enrichWithFirecrawl(
         const parsed = new URL(item.url ?? "");
         if (parsed.protocol === "https:") url = parsed.toString();
       } catch { return []; }
-      const haystack = `${title} ${description} ${url}`;
+      const haystack = title + " " + description + " " + url;
       const matches = programIds.filter(id => haystack.includes(id));
       if (!matches.length || !url) return [];
       return [{ title: title || "External program reference", url, description, programIds: matches }];
@@ -139,7 +137,7 @@ export async function scanWalletHistory(
 ): Promise<WalletRiskReport> {
   const boundedLimit = Math.min(Math.max(Math.floor(limit) || 1, 1), MAX_SCAN_LIMIT);
   const address = owner.toBase58();
-  const cacheKey = `${address}:${boundedLimit}`;
+  const cacheKey = address + ":" + boundedLimit;
   const now = Math.floor(Date.now() / 1000);
   const cached = cache.get(cacheKey);
   if (cached && now - cached.at < CACHE_TTL_SECONDS) return cached.report;
@@ -162,7 +160,7 @@ export async function scanWalletHistory(
     const signature = signatureList[index];
     if (transaction.meta.err) {
       addFinding({
-        id: `failed:${signature}`, severity: "low", category: "unrecognized_program",
+        id: "failed:" + signature, severity: "low", category: "failed_transaction",
         title: "Failed transaction", detail: "This transaction failed on-chain. A failure alone does not indicate a scam.",
         signature,
       });
@@ -173,19 +171,21 @@ export async function scanWalletHistory(
     for (const rawInstruction of [...messageInstructions, ...innerInstructions]) {
       const instruction = parsedInstruction(rawInstruction);
       if (!instruction) continue;
-      const { programId, type, info } = instruction;
+      const programId = instruction.programId;
+      const type = instruction.type;
+      const info = instruction.info;
       if (!ALLOWED_PROGRAMS.has(programId)) unknownPrograms.add(programId);
 
       if (["approve", "approvechecked", "setauthority"].includes(type) && hasWalletAuthority(info, address)) {
         addFinding({
-          id: `authority:${signature}:${type}`, severity: "high", category: "token_authority",
+          id: "authority:" + signature + ":" + type, severity: "high", category: "token_authority",
           title: type === "setauthority" ? "Token authority changed" : "Token delegate approval detected",
           detail: "This transaction changed a token authority or granted a delegate permission. Confirm that you intended this exact approval.",
           signature, programId,
         });
       } else if (type === "closeaccount" && hasWalletAuthority(info, address)) {
         addFinding({
-          id: `close:${signature}`, severity: "medium", category: "account_closure",
+          id: "close:" + signature, severity: "medium", category: "account_closure",
           title: "Token account closure detected",
           detail: "A token account closure appears in this transaction. Verify the destination of its rent and that the closure was expected.",
           signature, programId,
@@ -203,7 +203,7 @@ export async function scanWalletHistory(
       const prior = before.get(token.mint) ?? 0n;
       if (after > prior && prior === 0n) {
         addFinding({
-          id: `token-in:${signature}:${token.mint}`, severity: "low", category: "possible_spam_token",
+          id: "token-in:" + signature + ":" + token.mint, severity: "low", category: "possible_spam_token",
           title: "New token balance appeared",
           detail: "A new token balance appeared in this wallet. It may be legitimate, but unsolicited airdrop tokens can be used to lure users to malicious sites.",
           signature, mint: token.mint,
@@ -217,9 +217,9 @@ export async function scanWalletHistory(
   for (const report of externalIntel.reports) {
     for (const programId of report.programIds) {
       addFinding({
-        id: `web:${programId}:${report.url}`, severity: "medium", category: "web_report",
+        id: "web:" + programId + ":" + report.url, severity: "medium", category: "web_report",
         title: "External web result mentions this program",
-        detail: `An unverified web search result mentions program ${programId}. Open the source and assess its credibility; this is not a confirmed scam label.`,
+        detail: "An unverified web search result mentions program " + programId + ". Open the source and assess its credibility; this is not a confirmed scam label.",
         programId, sourceUrl: report.url,
       });
     }
@@ -227,7 +227,7 @@ export async function scanWalletHistory(
   for (const programId of programIds) {
     if (findings.length >= MAX_FINDINGS) break;
     addFinding({
-      id: `program:${programId}`, severity: "low", category: "unrecognized_program",
+      id: "program:" + programId, severity: "low", category: "unrecognized_program",
       title: "Unrecognized program interaction",
       detail: "This program is not in ReKey's small common-program allowlist. Unknown does not mean malicious; verify the program before signing.",
       programId,
@@ -256,6 +256,4 @@ export async function scanWalletHistory(
   return report;
 }
 
-export function resetWalletRiskCache(): void {
-  cache.clear();
-}
+export function resetWalletRiskCache(): void { cache.clear(); }
