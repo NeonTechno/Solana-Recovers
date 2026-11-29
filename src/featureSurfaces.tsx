@@ -30,6 +30,7 @@ import type {
   RecoveryRequestView,
   RewardsResponse,
 } from "./api/types";
+import { AsciiMark } from "./ascii/AsciiArt";
 import { buildRecoveryInstruction } from "./security/recoveryTransaction";
 import { simulateSignedTransaction, type SimulationReview } from "./security/transactionSimulation";
 
@@ -99,6 +100,7 @@ function ApiBadge({ status }: { status: ApiStatus }) {
   return <span className={`api-mode-badge api-${status}`}>{status === "online" ? "API CONNECTED" : status === "checking" ? "CHECKING API" : "API OFFLINE"}</span>;
 }
 
+
 function AddressWithCopy({ address, label }: { address: string; label: string }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const display = address.length > 13 ? `${address.slice(0, 5)}…${address.slice(-5)}` : address;
@@ -121,25 +123,10 @@ function AddressWithCopy({ address, label }: { address: string; label: string })
   );
 }
 
-function KeyMascot({ className = "" }: { className?: string }) {
-  return (
-    <svg className={`key-mascot ${className}`} viewBox="0 0 112 104" role="img" aria-label="A friendly key character">
-      <path d="M39 59 25 73v12h12V73h12l12-12" fill="none" stroke="currentColor" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="58" cy="39" r="28" fill="var(--surface-raised)" stroke="currentColor" strokeWidth="8" />
-      <circle cx="50" cy="38" r="2.6" fill="var(--foreground)" />
-      <circle cx="66" cy="38" r="2.6" fill="var(--foreground)" />
-      <path d="M52 48q6 7 12 0" fill="none" stroke="var(--foreground)" strokeWidth="2.5" strokeLinecap="round" />
-      <path d="M43 69 36 83m39-14 8 13" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />
-      <circle cx="37" cy="47" r="3" fill="var(--accent-coral)" opacity=".8" />
-      <circle cx="79" cy="47" r="3" fill="var(--accent-coral)" opacity=".8" />
-    </svg>
-  );
-}
-
 function WalletPrompt({ onNavigate }: Pick<SurfaceProps, "onNavigate">) {
   return (
     <div className="surface-empty">
-      <KeyMascot />
+      <AsciiMark />
       <strong>Connect a Devnet wallet to begin</strong>
       <p>These views read public wallet and recovery information from the ReKey API. No seed phrase or private key is needed.</p>
       <button className="secondary-button" type="button" onClick={() => onNavigate("overview")}>Go to wallet connection <ChevronRight size={15} aria-hidden="true" /></button>
@@ -165,9 +152,8 @@ const SETUP_STEPS = [
 function WalletNotConfigured({ onNavigate, compact = false }: { onNavigate: (tab: "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards") => void; compact?: boolean }) {
   return (
     <div className={`setup-card ${compact ? "setup-card-compact" : ""}`} role="status">
-      <div className="setup-card-glow" aria-hidden="true" />
       <div className="setup-card-head">
-        <KeyMascot className="setup-mascot" />
+        <AsciiMark className="setup-mark" />
         <div>
           <span className="section-kicker">NO REKEY WALLET YET</span>
           <h3>This address is ready for setup</h3>
@@ -257,7 +243,7 @@ function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProp
         {resource.loading && <SkeletonList />}
         {resource.error && resource.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} />}
         {resource.error && resource.errorCode !== "wallet_not_found" && <ResourceError error={resource.error} retry={resource.retry} />}
-        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><KeyMascot /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
+        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
         {!resource.loading && !resource.error && Boolean(resource.data?.length) && <ol className="activity-list">
           {resource.data?.map(event => {
             const eventLabel = event.type.replace(/_/g, " ");
@@ -389,7 +375,7 @@ function AssistantSurface({ address, health, onNavigate }: SurfaceProps) {
   return (
     <section className="feature-surface assistant-surface">
       <SurfaceHeading kicker="ADVISORY ONLY · NEVER AUTHORIZES RECOVERY" title="Your security sidekick." copy="Ask about your recovery setup. ReKey’s program remains the only authority for recovery decisions." icon={<Bot size={20} />} />
-      <div className="assistant-brand-card"><img src="/rekey-logo.jpg" alt="ReKey neon diamond logo" width="64" height="64" /><div><strong>AI Security Assistant</strong><p>Answers are advisory, not authorization. Verify important details before acting.</p></div><KeyMascot className="assistant-mascot" /></div>
+      <div className="assistant-brand-card"><img src="/rekey-logo.jpg" alt="ReKey neon diamond logo" width="64" height="64" /><div><strong>AI Security Assistant</strong><p>Answers are advisory, not authorization. Verify important details before acting.</p></div></div>
       {health && !health.ai.reachable && <div className="degraded-hint" role="status"><Sparkles size={16} aria-hidden="true" /><span>AI provider is currently unavailable. The API may return a clearly marked deterministic offline analysis.</span></div>}
       {!address ? <WalletPrompt onNavigate={onNavigate} /> : <>
         <div className="chat-log" aria-label="Assistant conversation" aria-live="polite">
@@ -522,7 +508,7 @@ function McpSurface({ health, apiStatus }: SurfaceProps) {
   return (
     <section className="feature-surface mcp-surface">
       <SurfaceHeading kicker="MODEL CONTEXT PROTOCOL" title="Connect an agent, keep it read-only." copy="Let an AI tool inspect public recovery posture through the ReKey MCP Gateway." icon={<Terminal size={20} />} />
-      <div className="mcp-hero-card"><div className="mcp-logo-wrap"><img src="/rekey-logo.jpg" alt="ReKey neon diamond logo" width="76" height="76" /><span className="mcp-logo-orbit" aria-hidden="true" /></div><div className="mcp-hero-copy"><span className="read-only-chip"><LockKeyhole size={13} aria-hidden="true" /> READ-ONLY TOOLS</span><h3>One calm connection for your security context.</h3><p>The gateway exposes public wallet, recovery, activity, and resilience reads. It cannot sign, submit, or change recovery state.</p></div><KeyMascot className="mcp-mascot" /></div>
+      <div className="mcp-hero-card"><div className="mcp-logo-wrap"><img src="/rekey-logo.jpg" alt="ReKey logo" width="76" height="76" /></div><div className="mcp-hero-copy"><span className="read-only-chip"><LockKeyhole size={13} aria-hidden="true" /> READ-ONLY TOOLS</span><h3>One calm connection for your security context.</h3><p>The gateway exposes public wallet, recovery, activity, and resilience reads. It cannot sign, submit, or change recovery state.</p></div></div>
       <div className="mcp-summary-grid">
         <article className="mcp-info-card mcp-transport"><span className="section-kicker">TRANSPORT</span><strong>stdio</strong><p>Local process transport from the MCP client. There is no HTTP MCP endpoint in contract v1.0.0.</p><code>ReKey MCP Gateway · stdio</code></article>
         <article className="mcp-info-card mcp-health"><span className="section-kicker">GATEWAY HEALTH</span><strong className={`health-text health-${apiStatus}`}>{healthLabel}</strong><p>Health is read from <code>GET /api/health</code>; MCP tools remain read-only.</p><span className={`health-indicator health-${apiStatus}`}><i aria-hidden="true" />{apiStatus === "online" ? `API v${health?.version ?? "—"}` : apiStatus === "checking" ? "Checking" : "Reconnect when available"}</span></article>
@@ -864,7 +850,7 @@ function RecoverySurface({ address, health, apiStatus, onNavigate, onWalletAddre
         {requests.loading && <SkeletonList rows={2} />}
         {requests.error && requests.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} compact={requestList.length > 0} />}
         {requests.error && requests.errorCode !== "wallet_not_found" && <ResourceError error={requests.error} retry={requests.retry} />}
-        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><KeyMascot /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
+        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
         {requestList.length > 0 && <div className="live-request-list">{requestList.map(request => <RecoveryRequestCard key={request.request} request={request} owner={activeOwner} signerAddress={publicKey?.toBase58() ?? null} busy={preparing || submitting} onAction={requestAction} />)}</div>}
         {wallet.error && wallet.errorCode !== "wallet_not_found" && <div className="advisory-note"><CircleAlert size={14} aria-hidden="true" />Wallet summary unavailable: {wallet.error} Owner-only controls stay hidden until the API responds.</div>}
         <form className="initiate-recovery-form" onSubmit={startRecovery}>

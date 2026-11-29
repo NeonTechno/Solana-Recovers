@@ -47,7 +47,7 @@ export function AsciiField() {
       context.font = "12px 'DM Mono', monospace";
       context.textAlign = "center";
       for (const particle of columns) {
-        context.fillStyle = `rgba(174, 151, 255, ${particle.alpha})`;
+        context.fillStyle = `rgba(215, 255, 100, ${particle.alpha})`;
         context.fillText(particle.glyph, particle.x, particle.y);
         particle.y += particle.speed;
         if (particle.y > height + 24) {
