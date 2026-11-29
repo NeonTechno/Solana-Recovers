@@ -1,85 +1,117 @@
-# ReKey Transaction & Recovery Request Lifecycle
+# ReKey transaction and recovery request lifecycle
 
-This document describes the recovery request lifecycle as enforced by the
-Anchor program and mirrored by the backend plan/summary logic. The backend
-never decides custody: it validates, explains, and proposes — the program
-enforces.
+This document describes the recovery lifecycle implemented by the current Anchor program source and the responsibilities of the application API and frontend.
+
+The program is the enforcement boundary for on-chain policy and ownership changes. The API can read chain state, validate a proposed action and return an unsigned plan; it does not sign or broadcast. The user's wallet is the only transaction signer in the application flow.
 
 ## Recovery request states
 
-`RecoveryStatus` (`shared/types.ts`): `Pending`, `Approved`, `Cancelled`,
-`Executed`, `Expired`.
+`RecoveryStatus` in `shared/types.ts` defines: `Pending`, `Approved`, `Cancelled`, `Executed`, and `Expired`.
 
+```text
+       registered guardian
+               |
+        initiate_recovery
+               v
+          [ PENDING ]
+               |
+        guardian approvals
+          threshold met
+               v
+          [ APPROVED ]
+               |
+       timelock has elapsed
+               v
+          [ EXECUTED ]
+               |
+        new owner is active
+
+  Current owner may cancel while the request is Pending/Approved
+  and before the timelock elapses.
+
+  Anyone may expire a Pending/Approved request after expires_at.
 ```
-            initiate              threshold reached
-  (none) ───────────► Pending ───────────────────► Approved ──execute──► Executed
-                        │  │                         │
-             cancel ────┘  │ expiry window passes   │ expiry window passes
-                 ▼         ▼                        ▼
-             Cancelled    Expired                 Expired
-```
 
-- **Pending** — created by the owner via `initiate`. One active request per
-  wallet; the program rejects a second active initiation (the backend also
-  surfaces a conflict warning in `buildPlan` when an active request exists).
-- **Approved** — guardians have signed and the threshold is reached. The
-  timelock (`delaySeconds`) must still elapse before execution.
-- **Executed** — ownership transferred to `newOwner`. Terminal. Further
-  approvals or executions are rejected (`invalid_state`).
-- **Cancelled** — the owner cancelled the request. Terminal.
-- **Expired** — the request passed its expiry window. Terminal.
+- **Pending** — created by a registered guardian using `initiate_recovery`. The guardian pays the request-account initialization rent and signs the transaction.
+- **Approved** — the configured threshold of distinct registered guardians has approved. The timelock must still elapse before execution.
+- **Executed** — ownership in `WalletConfig` is transferred to the proposed new owner. This is terminal.
+- **Cancelled** — the current owner cancelled before the timelock elapsed. This is terminal.
+- **Expired** — the request passed its expiry time without execution. This is terminal.
 
-## State-transition guards enforced by the program
+### Important concurrency limitation
 
-| Attempt | Guard | Backend error code |
-| --- | --- | --- |
-| Approve by non-guardian | guardian set membership | `unauthorized` |
-| Second approval by same guardian | duplicate approval check | `duplicate_approval` |
-| Approve a non-Pending request | status check | `invalid_state` |
-| Approve with an outdated policy version | policy-version match | `stale_policy` |
-| Approve/expiry on unknown nonce | request PDA lookup | `request_not_found` |
-| Execute before `execute_after` | timelock check | `timelock_elapsed` (canonical: not yet executable) |
-| Expire a request whose window has not passed | expiry check | `not_expired` |
-| Execute when approvals < threshold | threshold check | `threshold_not_reached` |
-| Initiate with `newOwner == owner` | same-owner check | `same_owner` |
-| Threshold ≥ guardian count | configuration check | `invalid_threshold` |
+The backend may warn when it observes an active request, but the current Anchor program does **not** enforce a one-active-request-per-wallet invariant. Each request is derived from the wallet's next nonce, so distinct request PDAs can exist concurrently. Do not describe the backend warning as an on-chain guard. Enforcing a single-active-request policy, if desired, requires an explicit program-state invariant and corresponding tests.
 
-Policy changes bump `policyVersion`; requests created under an older
-version become `stale_policy` on approval and cannot be advanced.
+## State-transition guards in the program source
 
-## Backend responsibilities (plan construction)
+| Operation | Current program rule |
+| --- | --- |
+| Initiate recovery | Initiator must be a registered guardian; proposed owner must be non-default and differ from current owner. |
+| Approve recovery | Signer must be a registered guardian; request must be Pending, unexpired and on the current policy version; duplicate approvals are rejected. |
+| Execute recovery | Request must be Approved, threshold must be met, timelock must have elapsed, request must not be expired, and policy version must still match. |
+| Cancel recovery | Current owner must sign; request must be Pending or Approved; cancellation must occur before `execute_after`. |
+| Expire recovery | Anyone may call after `expires_at`; request must still be Pending or Approved. |
+| Update policy | Current owner must sign; the policy version increments, making older requests stale. |
+| Withdraw SOL | Current owner must sign; amount must be positive and the vault must retain its rent-exempt reserve. |
 
-`POST /api/recovery/plan` (`buildPlan` in `server/services/rekey.ts`)
-validates the request against live chain state and returns an
-`advisoryOnly: true` unsigned proposal plus warnings. It:
+All timing comparisons are based on the Solana Clock sysvar in the program. Boundary conditions matter: execution is allowed at `now >= execute_after` and `now <= expires_at`; expiration is allowed only at `now > expires_at`; cancellation requires `now < execute_after`.
 
-- validates the wallet/actor/recipient addresses (`invalid_address`);
-- verifies the wallet account exists (`wallet_not_found`);
-- verifies the request exists and loads it directly by PDA
-  (`request_not_found`, `invalid_nonce`);
-- checks deterministic guards above and returns 4xx/409 codes — it never
-  guesses what the program might do;
-- warns on a conflicting active request (duplicate initiation) instead of
-  silently proposing a doomed transaction.
+## Backend responsibilities: plan construction
 
-## Submission and confirmation rules
+`POST /api/recovery/plan` validates an action against the available chain state and returns an unsigned, advisory plan plus warnings.
 
-- The backend and MCP never sign or broadcast. Wallet signing is
-  user-controlled; the API returns unsigned proposals only.
-- No automatic retries for state-changing instructions: submission outcomes
-  are unknown until reconciled on-chain, and a retry could double-apply.
-  A deterministic program error (`RekeyError` 4xx/409) is final.
-- Read-only calls (RPC fetches) may retry on 429/5xx with bounded,
-  jittered, exponential backoff (`server/resilience/retry.ts`).
-- A confirmation timeout is not a rollback: the transaction may still land.
-  The UI must present "unknown — check the explorer" rather than failure or
-  success until chain state is reconciled.
+The backend can:
+- validate wallet, actor and recipient addresses;
+- derive and read wallet, vault and recovery PDAs;
+- inspect policy version, request state, approvals and timing;
+- return stable error codes for deterministic invalid actions;
+- identify an active request and warn that another initiation may conflict with the product's intended workflow;
+- return the accounts and arguments needed to construct the unsigned transaction.
 
-## Events and history
+The backend cannot:
+- sign a transaction;
+- broadcast a transaction;
+- approve a recovery;
+- change wallet ownership;
+- override program account constraints or state transitions.
 
-Activity is built from confirmed signatures/transactions of the wallet
-config PDA, vault PDA, and request PDAs. Event decoding is heuristic and
-labelled advisory: uncertain interpretations are never presented as
-confirmed protocol facts. If any part of the history fetch fails, the whole
-activity read fails with 503 `rpc_unavailable` — a partial history is never
-shown as complete.
+A successful plan response means only that the API prepared a proposal. It is not a transaction confirmation or proof that the on-chain instruction will succeed.
+
+## Frontend transaction review and submission
+
+The intended user-controlled sequence is:
+
+1. Request an unsigned plan from the API.
+2. Construct the transaction using the program interface.
+3. Simulate the unsigned transaction and show the result as advisory context.
+4. Present the full action, accounts, destination, fee estimate and warnings.
+5. Request an explicit signature from the connected wallet.
+6. Simulate the signed transaction where supported.
+7. Require a separate explicit user action to submit.
+8. Confirm the signature and reconcile the resulting account/event state.
+
+The AI assistant and MCP gateway are not part of the signing path. They cannot approve or submit a recovery.
+
+## Submission, retries and confirmation
+
+- Do not automatically retry state-changing instructions. A timeout may mean the transaction landed but confirmation was not observed.
+- A confirmation timeout is not a rollback. Show an unknown/pending state and reconcile the signature and account state before offering a retry.
+- Read-only RPC calls may use bounded, jittered retries for transient 429/5xx/network failures.
+- A deterministic program rejection should be surfaced with its stable error code; do not disguise it as a generic network failure.
+- Never report a transaction as successful solely because the wallet returned a signature. Wait for confirmation and verify the resulting chain state.
+
+## Events and activity history
+
+The program emits Anchor events for wallet initialization, policy updates, recovery initiation, guardian approvals, execution, cancellation and SOL withdrawal.
+
+The backend's event decoder first checks Anchor event discriminators. Events decoded from the discriminator can be marked `verified: true`. A log-text heuristic may be used as a fallback, but inferred events must be marked `verified: false` and visibly labelled unverified in the UI. A heuristic interpretation is not a confirmed protocol fact.
+
+If the history fetch fails, do not silently present partial results as a complete activity history. Surface the degraded/error state and allow the user to retry.
+
+## Related implementation
+
+- Anchor instructions and account constraints: `programs/rekey/src/lib.rs`
+- Shared API and recovery types: `shared/types.ts`
+- API plan construction: `server/services/rekey.ts`
+- Frontend transaction review: `src/featureSurfaces.tsx`
+- Security controls and remaining work: [Security model](security-model.md)
