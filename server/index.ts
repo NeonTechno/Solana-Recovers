@@ -184,7 +184,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     };
   });
 
-  
+  // ---------------------------------------------------------------- wallet
   app.get<{ Params: { address: string } }>("/api/wallet/:address", async (request, reply) => {
     const bundle = await service.loadWallet(request.params.address);
     return reply.send(bundle.summary);

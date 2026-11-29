@@ -308,4 +308,3 @@ test("rekey_get_service_readiness reports program deployment state", async () =>
   assert.equal(typeof body.programDeployed, "boolean");
   assert.equal(body.cluster, "devnet");
 });
-});
