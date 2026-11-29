@@ -35,6 +35,7 @@ This page is the human-readable route and tool index. The TypeScript interfaces 
 | GET | `/api/wallet/:address/recovery/requests` | List recovery requests and indicate whether the scan was complete. |
 | GET | `/api/wallet/:address/recovery/requests/:nonce` | Read one request by nonce. |
 | GET | `/api/wallet/:address/activity?limit=:n` | Read activity derived from confirmed program transactions/events. Inferred events must remain visibly unverified. |
+| GET | `/api/wallet/:address/risk?limit=:n` | User-triggered read-only scan of up to 50 recent transactions; Solana RPC provides history and Firecrawl optionally enriches unfamiliar program IDs with unverified web references. Rate-limited to 6 requests/minute per client. |
 | GET | `/api/wallet/:address/rewards` | Read the resilience score and Lifeline reward progress. |
 | GET | `/api/wallet/:address/score` | Read the deterministic resilience score and factor breakdown. |
 
@@ -81,10 +82,11 @@ The MCP gateway exposes read-only tools:
 | `rekey_propose_transaction` | Explicitly propose an unsigned transaction for wallet review; never signs or submits. |
 | `rekey_get_service_readiness` | Check RPC reachability and actual program deployment readiness. |
 | `rekey_get_network_status` | Read optional advisory network-status intelligence. |
+| `rekey_scan_wallet_risk` | Scan recent wallet history for token authority changes, closures, possible unsolicited tokens and unfamiliar programs; Firecrawl results are advisory. |
 
 The MCP gateway is available locally over stdio (`npm run mcp`) and remotely over stateless Streamable HTTP at `POST /mcp`. Each HTTP POST receives an isolated server/transport pair; GET and DELETE return 405 because this deployment does not keep stateful MCP sessions or server-sent notification streams.
 
-The gateway exposes twelve read-only tools. It does not sign, submit, mutate wallet state, or authorize recovery. Tool results are data, not authority. Agents must not interpret an unsigned plan or advisory result as an executed action.
+The gateway exposes thirteen read-only tools. It does not sign, submit, mutate wallet state, or authorize recovery. Tool results are data, not authority. Agents must not interpret an unsigned plan or advisory result as an executed action.
 
 ## Error envelope
 
@@ -99,7 +101,7 @@ API errors use the shared `ApiErrorBody` shape:
 }
 ```
 
-Codes are stable machine-readable identifiers. Examples include `invalid_address`, `invalid_nonce`, `wallet_not_found`, `request_not_found`, `unauthorized`, `stale_policy`, `threshold_not_reached`, `timelock_elapsed`, `rate_limited`, `rpc_unavailable` and `internal_error`. See [error handling](ERROR_HANDLING.md) for the taxonomy and retry rules.
+Codes are stable machine-readable identifiers. Examples include `invalid_address`, `invalid_nonce`, `recovery_already_active`, `owner_is_guardian`, `wallet_not_found`, `request_not_found`, `unauthorized`, `stale_policy`, `threshold_not_reached`, `timelock_elapsed`, `rate_limited`, `rpc_unavailable` and `internal_error`. See [error handling](ERROR_HANDLING.md) for the taxonomy and retry rules.
 
 ## Versioning and change control
 

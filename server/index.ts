@@ -78,6 +78,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   const rateLimits: Array<{ path: string | null; max: number; windowMs: number }> = [
     { path: "/api/ai/assist", max: config.rateLimitAiPerMinute, windowMs: 60_000 },
     { path: "/api/recovery/plan", max: config.rateLimitPlanPerMinute, windowMs: 60_000 },
+    { path: "/api/wallet/:address/risk", max: 6, windowMs: 60_000 },
     { path: "/mcp", max: Math.min(config.rateLimitPerMinute, 60), windowMs: 60_000 },
     { path: null, max: config.rateLimitPerMinute, windowMs: 60_000 },
   ];
@@ -85,8 +86,11 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   app.addHook("onRequest", async (request, reply) => {
     const routePath = request.url.split("?")[0];
     const limit =
-      rateLimits.find((r) => r.path !== null && r.path === routePath) ??
-      rateLimits[rateLimits.length - 1];
+      rateLimits.find((r) =>
+        r.path !== null &&
+        (r.path === routePath ||
+          (r.path === "/api/wallet/:address/risk" && /^\/api\/wallet\/[^/]+\/risk$/.test(routePath)))
+      ) ?? rateLimits[rateLimits.length - 1];
     const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
     const now = Date.now();
     if (rateBuckets.size > 10_000) {
@@ -396,6 +400,25 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       const limit = rawLimit === undefined ? 50 : Number(rawLimit);
       const events = await service.activity(request.params.address, limit);
       return reply.send({ events });
+    },
+  );
+
+
+  // User-triggered, read-only scan of recent wallet transactions. Firecrawl
+  // enriches unknown program IDs only; it never supplies transaction history.
+  app.get<{ Params: { address: string }; Querystring: { limit?: string } }>(
+    "/api/wallet/:address/risk",
+    async (request, reply) => {
+      const rawLimit = request.query.limit;
+      if (rawLimit !== undefined && !/^\\d+$/.test(rawLimit)) {
+        throw new RekeyError("invalid_argument", "limit must be a positive integer.", 400);
+      }
+      const limit = rawLimit === undefined ? 40 : Number(rawLimit);
+      if (limit < 1 || limit > 50) {
+        throw new RekeyError("invalid_argument", "limit must be between 1 and 50.", 400);
+      }
+      const report = await service.scanWalletRisk(request.params.address, limit, config);
+      return reply.send(report);
     },
   );
 

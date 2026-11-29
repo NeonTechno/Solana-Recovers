@@ -32,3 +32,5 @@ services:
     envVars:
       - key: VITE_API_BASE_URL
         value: https://rekey-api-production.onrender.com
+      - key: VITE_WALLETCONNECT_PROJECT_ID
+        sync: false

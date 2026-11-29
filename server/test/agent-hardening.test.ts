@@ -124,6 +124,46 @@ test("rekey_preflight_action rejects invalid guardian addresses", async () => {
   assert.equal(parse(result).error.code, "invalid_address");
 });
 
+
+test("rekey_preflight_action rejects a second recovery while an active nonce exists", async () => {
+  const { service, config, state } = makeServerForToolTest();
+  installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A, GUARDIAN_B, GUARDIAN_C],
+    threshold: 2,
+    delaySeconds: 3600,
+    nextNonce: 1,
+    activeRecoveryNonce: 0,
+  });
+  const result = await callTool({ service, config }, "rekey_preflight_action", {
+    address: OWNER.toBase58(),
+    action: "initiate",
+    actor: GUARDIAN_A.toBase58(),
+    newOwner: new PublicKey(new Uint8Array(32).fill(8)).toBase58(),
+  });
+  assert.equal(result.isError, true);
+  assert.equal(parse(result).error.code, "recovery_already_active");
+});
+
+test("rekey_preflight_action rejects a registered guardian as the proposed new owner", async () => {
+  const { service, config, state } = makeServerForToolTest();
+  installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A, GUARDIAN_B, GUARDIAN_C],
+    threshold: 2,
+    delaySeconds: 3600,
+    nextNonce: 0,
+  });
+  const result = await callTool({ service, config }, "rekey_preflight_action", {
+    address: OWNER.toBase58(),
+    action: "initiate",
+    actor: GUARDIAN_A.toBase58(),
+    newOwner: GUARDIAN_B.toBase58(),
+  });
+  assert.equal(result.isError, true);
+  assert.equal(parse(result).error.code, "owner_is_guardian");
+});
+
 test("rekey_preflight_action rejects a negative nonce", async () => {
   const { service, config } = makeServerForToolTest();
   const result = await callTool({ service, config }, "rekey_preflight_action", {

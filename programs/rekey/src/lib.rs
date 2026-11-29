@@ -31,6 +31,7 @@ pub mod rekey_program {
         wallet.threshold = threshold;
         wallet.delay_seconds = delay_seconds;
         wallet.next_nonce = 0;
+        wallet.active_recovery_nonce = None;
         wallet.policy_version = 1;
         wallet.bump = ctx.bumps.wallet_config;
 
@@ -86,11 +87,8 @@ pub mod rekey_program {
             wallet.guardians.contains(&initiator),
             RecoveryError::UnauthorizedGuardian
         );
-        require!(
-            new_owner != Pubkey::default(),
-            RecoveryError::InvalidNewOwner
-        );
-        require!(new_owner != wallet.owner, RecoveryError::SameOwner);
+        ensure_no_active_recovery(wallet)?;
+        validate_proposed_owner(wallet, new_owner)?;
 
         let now = Clock::get()?.unix_timestamp;
         let execute_after = now
@@ -105,6 +103,7 @@ pub mod rekey_program {
             .next_nonce
             .checked_add(1)
             .ok_or(RecoveryError::ArithmeticOverflow)?;
+        wallet.active_recovery_nonce = Some(nonce);
 
         let request = &mut ctx.accounts.recovery_request;
         request.wallet_config = wallet.key();
@@ -162,9 +161,10 @@ pub mod rekey_program {
     }
 
     pub fn cancel_recovery(ctx: Context<CancelRecovery>) -> Result<()> {
+        let wallet = &mut ctx.accounts.wallet_config;
         let request = &mut ctx.accounts.recovery_request;
         let now = Clock::get()?.unix_timestamp;
-        cancel_recovery_transition(request, now)?;
+        cancel_recovery_transition(wallet, request, now)?;
         emit!(RecoveryCancelled {
             wallet: request.wallet_config,
             request: request.key(),
@@ -174,9 +174,10 @@ pub mod rekey_program {
     }
 
     pub fn expire_recovery(ctx: Context<ExpireRecovery>) -> Result<()> {
+        let wallet = &mut ctx.accounts.wallet_config;
         let request = &mut ctx.accounts.recovery_request;
         let now = Clock::get()?.unix_timestamp;
-        expire_recovery_transition(request, now)?;
+        expire_recovery_transition(wallet, request, now)?;
 
         emit!(RecoveryExpired {
             wallet: request.wallet_config,
@@ -266,6 +267,10 @@ fn record_guardian_approval(
     now: i64,
 ) -> Result<u8> {
     require!(
+        wallet.active_recovery_nonce == Some(request.nonce),
+        RecoveryError::RecoveryNotActive
+    );
+    require!(
         wallet.guardians.contains(&guardian),
         RecoveryError::UnauthorizedGuardian
     );
@@ -304,6 +309,10 @@ fn execute_recovery_transition(
     now: i64,
 ) -> Result<Pubkey> {
     require!(
+        wallet.active_recovery_nonce == Some(request.nonce),
+        RecoveryError::RecoveryNotActive
+    );
+    require!(
         request.policy_version == wallet.policy_version,
         RecoveryError::StalePolicy
     );
@@ -317,11 +326,11 @@ fn execute_recovery_transition(
     );
     require!(now >= request.execute_after, RecoveryError::TimelockActive);
     require!(now <= request.expires_at, RecoveryError::RecoveryExpired);
-    // The owner may have changed through an earlier recovery without a policy
-    // update. Never let a stale request silently restore a previous owner.
-    require!(request.new_owner != wallet.owner, RecoveryError::SameOwner);
-    // A newer request supersedes older requests. Only the latest nonce may
-    // change wallet ownership.
+    // Revalidate the proposed owner at execution time as a defense-in-depth
+    // check against stale or malformed request state.
+    validate_proposed_owner(wallet, request.new_owner)?;
+    // Keep the monotonic nonce check as defense in depth for legacy or
+    // inconsistent state; the active nonce now enforces one live request.
     let expected_next_nonce = request
         .nonce
         .checked_add(1)
@@ -333,22 +342,43 @@ fn execute_recovery_transition(
 
     let previous_owner = wallet.owner;
     wallet.owner = request.new_owner;
+    wallet.active_recovery_nonce = None;
     request.status = RecoveryStatus::Executed;
     Ok(previous_owner)
 }
 
-fn cancel_recovery_transition(request: &mut RecoveryRequest, now: i64) -> Result<()> {
+fn cancel_recovery_transition(
+    wallet: &mut WalletConfig,
+    request: &mut RecoveryRequest,
+    now: i64,
+) -> Result<()> {
+    require!(
+        wallet.active_recovery_nonce == Some(request.nonce),
+        RecoveryError::RecoveryNotActive
+    );
     require!(
         request.status == RecoveryStatus::Pending || request.status == RecoveryStatus::Approved,
         RecoveryError::InvalidRecoveryState
     );
-    require!(now < request.execute_after, RecoveryError::TimelockElapsed);
+    require!(
+        now < request.execute_after || request.policy_version != wallet.policy_version,
+        RecoveryError::TimelockElapsed
+    );
 
     request.status = RecoveryStatus::Cancelled;
+    wallet.active_recovery_nonce = None;
     Ok(())
 }
 
-fn expire_recovery_transition(request: &mut RecoveryRequest, now: i64) -> Result<()> {
+fn expire_recovery_transition(
+    wallet: &mut WalletConfig,
+    request: &mut RecoveryRequest,
+    now: i64,
+) -> Result<()> {
+    require!(
+        wallet.active_recovery_nonce == Some(request.nonce),
+        RecoveryError::RecoveryNotActive
+    );
     require!(
         request.status == RecoveryStatus::Pending || request.status == RecoveryStatus::Approved,
         RecoveryError::InvalidRecoveryState
@@ -356,6 +386,28 @@ fn expire_recovery_transition(request: &mut RecoveryRequest, now: i64) -> Result
     require!(now > request.expires_at, RecoveryError::RecoveryNotExpired);
 
     request.status = RecoveryStatus::Expired;
+    wallet.active_recovery_nonce = None;
+    Ok(())
+}
+
+fn validate_proposed_owner(wallet: &WalletConfig, new_owner: Pubkey) -> Result<()> {
+    require!(
+        new_owner != Pubkey::default(),
+        RecoveryError::InvalidNewOwner
+    );
+    require!(new_owner != wallet.owner, RecoveryError::SameOwner);
+    require!(
+        !wallet.guardians.contains(&new_owner),
+        RecoveryError::OwnerCannotBeGuardian
+    );
+    Ok(())
+}
+
+fn ensure_no_active_recovery(wallet: &WalletConfig) -> Result<()> {
+    require!(
+        wallet.active_recovery_nonce.is_none(),
+        RecoveryError::RecoveryAlreadyActive
+    );
     Ok(())
 }
 
@@ -491,6 +543,7 @@ pub struct ExecuteRecovery<'info> {
 #[derive(Accounts)]
 pub struct CancelRecovery<'info> {
     #[account(
+        mut,
         seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
         bump = wallet_config.bump,
         constraint = wallet_config.owner == owner.key() @ RecoveryError::Unauthorized
@@ -513,6 +566,7 @@ pub struct CancelRecovery<'info> {
 #[derive(Accounts)]
 pub struct ExpireRecovery<'info> {
     #[account(
+        mut,
         seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
         bump = wallet_config.bump
     )]
@@ -583,12 +637,13 @@ pub struct WalletConfig {
     pub threshold: u8,
     pub delay_seconds: i64,
     pub next_nonce: u64,
+    pub active_recovery_nonce: Option<u64>,
     pub policy_version: u64,
     pub bump: u8,
 }
 
 impl WalletConfig {
-    pub const SPACE: usize = 8 + 32 + 32 + 4 + (MAX_GUARDIANS * 32) + 1 + 8 + 8 + 8 + 1;
+    pub const SPACE: usize = 8 + 32 + 32 + 4 + (MAX_GUARDIANS * 32) + 1 + 8 + 8 + 9 + 8 + 1;
 }
 
 #[account]
@@ -744,6 +799,10 @@ pub enum RecoveryError {
     InvalidRecipient,
     #[msg("Arithmetic overflow.")]
     ArithmeticOverflow,
+    #[msg("A recovery request is already active for this wallet.")]
+    RecoveryAlreadyActive,
+    #[msg("This recovery request is not the wallet's active request.")]
+    RecoveryNotActive,
     #[msg("A newer recovery request exists; this one has been superseded.")]
     SupersededRequest,
 }
@@ -765,6 +824,7 @@ mod tests {
             delay_seconds: MIN_DELAY_SECONDS,
             // One request (nonce 0) has already been created in this fixture.
             next_nonce: 1,
+            active_recovery_nonce: Some(0),
             policy_version: 1,
             bump: 1,
         }
@@ -947,15 +1007,23 @@ mod tests {
         let mut cancellable = recovery_request(&wallet);
         cancellable.status = RecoveryStatus::Approved;
         let cancellable_execute_after = cancellable.execute_after;
-        assert!(
-            cancel_recovery_transition(&mut cancellable, cancellable_execute_after - 1).is_ok()
-        );
+        assert!(cancel_recovery_transition(
+            &mut wallet_config(),
+            &mut cancellable,
+            cancellable_execute_after - 1
+        )
+        .is_ok());
         assert_eq!(cancellable.status, RecoveryStatus::Cancelled);
 
         let mut elapsed = recovery_request(&wallet);
         elapsed.status = RecoveryStatus::Approved;
         let elapsed_execute_after = elapsed.execute_after;
-        assert!(cancel_recovery_transition(&mut elapsed, elapsed_execute_after).is_err());
+        assert!(cancel_recovery_transition(
+            &mut wallet_config(),
+            &mut elapsed,
+            elapsed_execute_after
+        )
+        .is_err());
         assert_eq!(elapsed.status, RecoveryStatus::Approved);
     }
 
@@ -966,11 +1034,64 @@ mod tests {
         request.status = RecoveryStatus::Approved;
 
         let expires_at = request.expires_at;
-        assert!(expire_recovery_transition(&mut request, expires_at).is_err());
+        let mut wallet = wallet_config();
+        assert!(expire_recovery_transition(&mut wallet, &mut request, expires_at).is_err());
         assert_eq!(request.status, RecoveryStatus::Approved);
-        assert!(expire_recovery_transition(&mut request, expires_at + 1).is_ok());
+        assert!(expire_recovery_transition(&mut wallet, &mut request, expires_at + 1).is_ok());
         assert_eq!(request.status, RecoveryStatus::Expired);
-        assert!(expire_recovery_transition(&mut request, expires_at + 2).is_err());
+        assert!(expire_recovery_transition(&mut wallet, &mut request, expires_at + 2).is_err());
+    }
+
+    #[test]
+    fn a_wallet_cannot_start_another_request_until_the_active_one_is_terminal() {
+        let mut wallet = wallet_config();
+        assert!(ensure_no_active_recovery(&wallet).is_err());
+        wallet.active_recovery_nonce = None;
+        assert!(ensure_no_active_recovery(&wallet).is_ok());
+    }
+
+    #[test]
+    fn terminal_transitions_release_the_active_recovery_slot() {
+        let mut wallet = wallet_config();
+        let mut cancelled = recovery_request(&wallet);
+        let cancel_at = cancelled.execute_after - 1;
+        cancel_recovery_transition(&mut wallet, &mut cancelled, cancel_at).unwrap();
+        assert_eq!(wallet.active_recovery_nonce, None);
+
+        let mut wallet = wallet_config();
+        let mut expired = recovery_request(&wallet);
+        let expire_at = expired.expires_at + 1;
+        expire_recovery_transition(&mut wallet, &mut expired, expire_at).unwrap();
+        assert_eq!(wallet.active_recovery_nonce, None);
+
+        let mut wallet = wallet_config();
+        let mut executed = recovery_request(&wallet);
+        executed.status = RecoveryStatus::Approved;
+        executed.approvals = vec![key(2), key(3)];
+        let execute_at = executed.execute_after;
+        execute_recovery_transition(&mut wallet, &mut executed, execute_at).unwrap();
+        assert_eq!(wallet.active_recovery_nonce, None);
+    }
+
+    #[test]
+    fn proposed_owner_must_be_new_and_not_a_registered_guardian() {
+        let wallet = wallet_config();
+        assert!(validate_proposed_owner(&wallet, key(5)).is_ok());
+        assert!(validate_proposed_owner(&wallet, key(1)).is_err());
+        assert!(validate_proposed_owner(&wallet, key(2)).is_err());
+        assert!(validate_proposed_owner(&wallet, Pubkey::default()).is_err());
+    }
+
+    #[test]
+    fn owner_can_cancel_a_policy_stale_request_after_its_original_timelock() {
+        let mut wallet = wallet_config();
+        let mut request = recovery_request(&wallet);
+        request.status = RecoveryStatus::Approved;
+        wallet.policy_version += 1;
+        let after_timelock = request.execute_after + 1;
+        assert!(cancel_recovery_transition(&mut wallet, &mut request, after_timelock).is_ok());
+        assert_eq!(request.status, RecoveryStatus::Cancelled);
+        assert_eq!(wallet.active_recovery_nonce, None);
     }
 
     #[test]

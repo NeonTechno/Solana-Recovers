@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import {
   Activity, ArrowRight, Award, Bot, Check, ChevronRight, CircleAlert, Clock3,
   Copy, ExternalLink, KeyRound, LifeBuoy, LoaderCircle, LockKeyhole, MessageCircle,
-  RefreshCw, ShieldAlert, Sparkles, Terminal, Users, X, Zap,
+  RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Terminal, Users, X, Zap,
 } from "lucide-react";
 import {
   PublicKey,
@@ -19,6 +19,7 @@ import {
   getRecoveryRequests,
   getRewards,
   getWalletSummary,
+  getWalletRisk,
 } from "./api/client";
 import type {
   ApiHealth,
@@ -29,8 +30,8 @@ import type {
   RecoveryPlan,
   RecoveryRequestView,
   RewardsResponse,
+  WalletRiskReport,
 } from "./api/types";
-import { AsciiMark } from "./ascii/AsciiArt";
 import { buildRecoveryInstruction } from "./security/recoveryTransaction";
 import { simulateSignedTransaction, type SimulationReview } from "./security/transactionSimulation";
 
@@ -126,7 +127,7 @@ function AddressWithCopy({ address, label }: { address: string; label: string })
 function WalletPrompt({ onNavigate }: Pick<SurfaceProps, "onNavigate">) {
   return (
     <div className="surface-empty">
-      <AsciiMark />
+      <ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" />
       <strong>Connect a Devnet wallet to begin</strong>
       <p>These views read public wallet and recovery information from the ReKey API. No seed phrase or private key is needed.</p>
       <button className="secondary-button" type="button" onClick={() => onNavigate("overview")}>Go to wallet connection <ChevronRight size={15} aria-hidden="true" /></button>
@@ -153,7 +154,7 @@ function WalletNotConfigured({ onNavigate, compact = false }: { onNavigate: (tab
   return (
     <div className={`setup-card ${compact ? "setup-card-compact" : ""}`} role="status">
       <div className="setup-card-head">
-        <AsciiMark className="setup-mark" />
+        <ShieldCheck size={22} className="empty-icon-mark setup-mark" aria-hidden="true" />
         <div>
           <span className="section-kicker">NO REKEY WALLET YET</span>
           <h3>This address is ready for setup</h3>
@@ -232,6 +233,72 @@ function transactionExplorerUrl(signature: string, cluster: ApiHealth["cluster"]
   return null;
 }
 
+
+function WalletRiskScanner({ address }: { address: string }) {
+  const [report, setReport] = useState<WalletRiskReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const runScan = async () => {
+    setLoading(true);
+    setError(null);
+    try { setReport(await getWalletRisk(address)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Wallet scan failed. Try again."); }
+    finally { setLoading(false); }
+  };
+
+  const riskLabel = report && !report.complete ? "Partial scan — incomplete data"
+    : report?.riskLevel === "high" ? "High-priority signals"
+    : report?.riskLevel === "medium" ? "Review these interactions"
+      : report?.riskLevel === "low" ? "Some items need attention"
+        : "No obvious signals in this sample";
+
+  return (
+    <section className="wallet-risk-card" aria-labelledby="wallet-risk-heading">
+      <div className="panel-heading">
+        <div><span className="section-kicker">WALLET SECURITY · SOLANA RPC + FIRECRAWL</span><h3 id="wallet-risk-heading">Scan wallet activity</h3></div>
+        <ShieldAlert size={19} aria-hidden="true" />
+      </div>
+      <p className="risk-intro">Review recent token approvals, authority changes, possible unsolicited tokens and unfamiliar programs. This scan is read-only.</p>
+      <button type="button" className="primary-button" onClick={() => void runScan()} disabled={loading} aria-busy={loading}>
+        {loading ? <><LoaderCircle size={15} className="intel-spinning" /> Scanning recent activity…</> : <><ShieldCheck size={15} /> {report ? "Scan again" : "Scan recent activity"}</>}
+      </button>
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      {report && <>
+        <div className={"risk-result risk-" + report.riskLevel}>
+          <div><strong>{riskLabel}</strong><span>{report.scannedTransactions} parsed · {report.signaturesChecked} signatures · {report.unparsedTransactions} unavailable</span></div>
+          <span className="risk-result-tag">{report.riskLevel.replace(/_/g, " ")}</span>
+        </div>
+        {report.findings.length > 0 ? <ul className="risk-findings">
+          {report.findings.map(finding => <li key={finding.id} className={"risk-finding severity-" + finding.severity}>
+            <span className="risk-finding-severity">{finding.severity}</span>
+            <div><strong>{finding.title}</strong><p>{finding.detail}</p>
+              {finding.programId && <code>{finding.programId}</code>}
+              {finding.mint && <code>Mint: {finding.mint}</code>}
+              {finding.sourceUrl && <a href={finding.sourceUrl} target="_blank" rel="noreferrer">Open unverified web reference <ExternalLink size={12}/></a>}
+            </div>
+          </li>)}
+        </ul> : <p className="muted-copy risk-no-findings">No obvious risk signals were detected in the scanned sample. This is not a safety guarantee.</p>}
+        {report.externalIntel.available && report.externalIntel.reports.length > 0 && <div className="risk-web-reports">
+          <strong>External references (unverified)</strong>
+          {report.externalIntel.reports.map(item => <a key={item.url} href={item.url} target="_blank" rel="noreferrer"><span>{item.title}</span><small>{item.description}</small></a>)}
+        </div>}
+        <p className="risk-footnote">{report.externalIntel.reason === "not_configured"
+          ? "Firecrawl is not configured on the API; on-chain heuristics are shown without web enrichment."
+          : report.externalIntel.reason === "search_failed"
+            ? "Firecrawl web enrichment was unavailable; the RPC-based findings remain visible."
+            : report.externalIntel.reason === "no_unrecognized_programs"
+              ? "No unfamiliar program IDs needed external web enrichment."
+              : report.externalIntel.reason === "rate_limited"
+                ? "The shared Firecrawl enrichment limit was reached; on-chain heuristics remain available."
+              : "Firecrawl references are unverified search results, not authoritative scam labels."}</p>
+        <p className="risk-disclaimer">{report.note}</p>
+      </>}
+      <p className="risk-cost-note">Web enrichment runs only when you start a scan and unfamiliar program IDs are found. It may use Firecrawl credits.</p>
+    </section>
+  );
+}
+
 function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProps) {
   const resource = useResource(address, getActivity);
   return (
@@ -240,10 +307,11 @@ function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProp
       {!address ? <WalletPrompt onNavigate={onNavigate} /> : <>
         <div className="surface-toolbar"><ApiBadge status={apiStatus} /><button className="text-action" type="button" onClick={resource.retry} disabled={resource.loading} aria-busy={resource.loading}><RefreshCw size={14} aria-hidden="true" /> Refresh events</button></div>
         <WalletContextNote onNavigate={onNavigate} />
+        <WalletRiskScanner address={address} />
         {resource.loading && <SkeletonList />}
         {resource.error && resource.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} />}
         {resource.error && resource.errorCode !== "wallet_not_found" && <ResourceError error={resource.error} retry={resource.retry} />}
-        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
+        {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
         {!resource.loading && !resource.error && Boolean(resource.data?.length) && <ol className="activity-list">
           {resource.data?.map(event => {
             const eventLabel = event.type.replace(/_/g, " ");
@@ -850,7 +918,7 @@ function RecoverySurface({ address, health, apiStatus, onNavigate, onWalletAddre
         {requests.loading && <SkeletonList rows={2} />}
         {requests.error && requests.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} compact={requestList.length > 0} />}
         {requests.error && requests.errorCode !== "wallet_not_found" && <ResourceError error={requests.error} retry={requests.retry} />}
-        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><AsciiMark /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
+        {!requests.loading && !requests.error && requestList.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No live recovery requests</strong><p>There may be no ReKey account yet, or this wallet has no requests. This view does not create simulated requests.</p></div>}
         {requestList.length > 0 && <div className="live-request-list">{requestList.map(request => <RecoveryRequestCard key={request.request} request={request} owner={activeOwner} signerAddress={publicKey?.toBase58() ?? null} busy={preparing || submitting} onAction={requestAction} />)}</div>}
         {wallet.error && wallet.errorCode !== "wallet_not_found" && <div className="advisory-note"><CircleAlert size={14} aria-hidden="true" />Wallet summary unavailable: {wallet.error} Owner-only controls stay hidden until the API responds.</div>}
         <form className="initiate-recovery-form" onSubmit={startRecovery}>

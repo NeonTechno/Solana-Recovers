@@ -50,6 +50,7 @@ export interface WalletPolicy {
   delaySeconds: number;
   policyVersion: number;
   nextNonce: number;
+  activeRecoveryNonce?: number | null;
 }
 
 export interface WalletSummary {
@@ -92,6 +93,7 @@ export interface ActivityEvent {
     | "recovery_executed"
     | "recovery_cancelled"
     | "recovery_expired"
+    | "recovery_request_closed"
     | "sol_withdrawn";
   blockTime: number | null;
   description: string;

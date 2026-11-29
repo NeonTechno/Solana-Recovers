@@ -7,6 +7,8 @@
  */
 
 import { Connection, PublicKey } from "@solana/web3.js";
+import type { ServerConfig } from "../config.ts";
+import { scanWalletHistory, type WalletRiskReport } from "./walletRisk.ts";
 import type {
   ActivityEvent,
   RecoveryAction,
@@ -93,6 +95,7 @@ export function toWalletSummary(
       delaySeconds: config.delaySeconds,
       policyVersion: config.policyVersion,
       nextNonce: config.nextNonce,
+      activeRecoveryNonce: config.activeRecoveryNonce,
     },
     vaultBalanceLamports,
     programId: PROGRAM_ID.toBase58(),
@@ -605,15 +608,18 @@ export class RekeyService {
             409,
           );
         }
-        // Conflicting recovery requests: warn when an ACTIVE request already
-        // exists. The program decides at execution time whether it accepts a
-        // second request; this preflight only surfaces the conflict honestly.
-        const activeRequest = liveBundle.requests.find(
-          (r) => r.status === "Pending" || r.status === "Approved",
-        );
-        if (activeRequest) {
-          warnings.push(
-            `A recovery request (nonce ${activeRequest.nonce}, status ${activeRequest.status}) is already active. Initiating another may conflict with it — the program enforces the actual rule.`,
+        if (liveConfig.guardians.some((guardian) => guardian.equals(newOwner))) {
+          throw new RekeyError(
+            "owner_is_guardian",
+            "The proposed new owner is a registered guardian. Choose a different owner or update the guardian policy first.",
+            409,
+          );
+        }
+        if (liveConfig.activeRecoveryNonce !== null) {
+          throw new RekeyError(
+            "recovery_already_active",
+            "Recovery request nonce " + liveConfig.activeRecoveryNonce + " is still active. Cancel it, execute it, or let it expire before starting another.",
+            409,
           );
         }
         warnings.push(
@@ -866,6 +872,26 @@ export class RekeyService {
     }
   }
 
+
+  /** Public wallet-history risk scan. Read-only; Firecrawl only enriches unknown program IDs. */
+  async scanWalletRisk(address: string, limit = 40, config: ServerConfig): Promise<WalletRiskReport> {
+    let owner: PublicKey;
+    try {
+      owner = new PublicKey(address);
+    } catch {
+      throw new RekeyError("invalid_address", "Not a valid Solana address.", 400);
+    }
+    try {
+      return await scanWalletHistory(this.connection, owner, limit, config);
+    } catch {
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC could not complete the wallet risk scan. Try again shortly.",
+        503,
+      );
+    }
+  }
+
   /**
    * Activity is reconstructed from the transaction history of the wallet's
    * PDAs and decoded from program logs. Read-only.
@@ -1022,6 +1048,8 @@ const EVENT_NAMES = [
   "GuardianApproved",
   "RecoveryCancelled",
   "RecoveryExecuted",
+  "RecoveryExpired",
+  "RecoveryRequestClosed",
   "SolWithdrawn",
 ] as const;
 
@@ -1032,6 +1060,8 @@ const EVENT_TYPES: Record<string, ActivityEvent["type"]> = {
   GuardianApproved: "guardian_approved",
   RecoveryCancelled: "recovery_cancelled",
   RecoveryExecuted: "recovery_executed",
+  RecoveryExpired: "recovery_expired",
+  RecoveryRequestClosed: "recovery_request_closed",
   SolWithdrawn: "sol_withdrawn",
 };
 
@@ -1058,6 +1088,10 @@ function describeEvent(name: string, base64: string): string {
       return "Recovery request cancelled by the owner";
     case "RecoveryExecuted":
       return "Recovery executed — wallet owner changed";
+    case "RecoveryExpired":
+      return "Recovery request expired";
+    case "RecoveryRequestClosed":
+      return "Terminal recovery request closed and rent reclaimed";
     case "SolWithdrawn":
       return "SOL withdrawn from the vault";
     default:

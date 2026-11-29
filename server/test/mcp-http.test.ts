@@ -26,7 +26,7 @@ test("the hosted MCP endpoint serves the read-only tool catalogue over stateless
     const names = catalogue.tools.map((tool) => tool.name);
     assert.ok(names.includes("rekey_get_health"));
     assert.ok(names.includes("rekey_preflight_action"));
-    assert.equal(names.length, 12);
+    assert.equal(names.length, 13);
 
     const readiness = (await client.callTool({
       name: "rekey_get_service_readiness",
