@@ -291,7 +291,7 @@ function App() {
             <div className="heading-actions"><span className="prototype-chip"><span/> {apiStatus === "online" ? "API CONNECTED" : "DEMO AVAILABLE"}</span></div>
           </div>
 
-          <div className="prototype-warning" role="note"><ShieldAlert size={17}/><div><strong>Live data, clear boundaries</strong><span>Wallet connection and Devnet balance use Solana RPC. API reads are labelled live; the prototype sandbox is simulated. No passkey/WebAuthn support is implemented.</span></div></div>
+          <div className="prototype-warning" role="note"><ShieldAlert size={17}/><div><strong>Live data, clear boundaries</strong><span>Wallet connection and Devnet balance use Solana RPC. API reads are labelled live; the prototype sandbox is simulated. Passkey auth is rolling out on the API; a passkey session never authorizes transactions — your wallet always signs.</span></div></div>
           {tourOpen && <TourGuide connected={connected} onNavigate={selectTab} onDismiss={dismissTour} />}
           {apiStatus === "offline" && <div className="api-offline-banner" role="status"><CircleHelp size={16} aria-hidden="true" /><span>The ReKey API is offline. Your wallet and Devnet balance remain available; demo recovery has no chain effect.</span><button className="text-action" type="button" onClick={() => { setApiStatus("checking"); void getHealth().then(result => { setHealth(result); setApiStatus(result.ok ? "online" : "offline"); }).catch(() => setApiStatus("offline")); }}>Retry connection</button></div>}
 
@@ -409,7 +409,7 @@ function App() {
               <div className="panel feature-panel">
                 <div className="panel-heading"><div><span className="section-kicker">HYBRID SECURITY</span><h2>Three layers of protection</h2></div><BadgeCheck size={19} className="muted-icon"/></div>
                 <div className="feature-list">
-                  <div className="feature-row"><div className="feature-icon teal"><Fingerprint size={18}/></div><div><strong>Passkey authentication</strong><p>Device-bound authentication without exposing private keys.</p></div><span className="feature-status">PLANNED</span></div>
+                  <div className="feature-row"><div className="feature-icon teal"><Fingerprint size={18}/></div><div><strong>Passkey authentication</strong><p>Device-bound authentication without exposing private keys. Durable server-side verification is live; enrollment UI is rolling out.</p></div><span className="feature-status">IN PROGRESS</span></div>
                   <div className="feature-row"><div className="feature-icon sage"><Users size={18}/></div><div><strong>Trusted guardians</strong><p>Independent approvals with a configurable threshold.</p></div><span className="feature-status">PLANNED</span></div>
                   <div className="feature-row"><div className="feature-icon blue"><ShieldCheck size={18}/></div><div><strong>On-chain enforcement</strong><p>Program-controlled authority, timelocks and cancellation.</p></div><span className="feature-status">PLANNED</span></div>
                 </div>

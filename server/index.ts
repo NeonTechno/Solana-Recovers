@@ -19,6 +19,8 @@ import { callProvider, toReply, type AiIntent } from "./ai/assistant.ts";
 import { createLogger, describeError } from "./observability/logger.ts";
 import { incrementCounter, observeLatency, snapshotMetrics } from "./observability/metrics.ts";
 import { createMcpServer } from "./mcp/index.ts";
+import { createCredentialStore } from "./auth/store.ts";
+import { PasskeyError, PasskeyService } from "./auth/webauthn.ts";
 
 export interface BuildOptions {
   config?: ServerConfig;
@@ -75,10 +77,11 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   // V-2: lightweight in-memory rate limiting (per IP, sliding window). The
   // AI assist endpoint calls an external paid provider and gets the tightest
   // budget; the plan endpoint validates against live chain state and is next.
-  const rateLimits: Array<{ path: string | null; max: number; windowMs: number }> = [
+  const rateLimits: Array<{ path: string | null; prefix?: boolean; max: number; windowMs: number }> = [
     { path: "/api/ai/assist", max: config.rateLimitAiPerMinute, windowMs: 60_000 },
     { path: "/api/recovery/plan", max: config.rateLimitPlanPerMinute, windowMs: 60_000 },
     { path: "/api/wallet/:address/risk", max: 6, windowMs: 60_000 },
+    { path: "/api/auth", prefix: true, max: 30, windowMs: 60_000 },
     { path: "/mcp", max: Math.min(config.rateLimitPerMinute, 60), windowMs: 60_000 },
     { path: null, max: config.rateLimitPerMinute, windowMs: 60_000 },
   ];
@@ -88,8 +91,10 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     const limit =
       rateLimits.find((r) =>
         r.path !== null &&
-        (r.path === routePath ||
-          (r.path === "/api/wallet/:address/risk" && /^\/api\/wallet\/[^/]+\/risk$/.test(routePath)))
+        ((r.prefix ?? false)
+          ? routePath.startsWith(r.path)
+          : (r.path === routePath ||
+            (r.path === "/api/wallet/:address/risk" && /^\/api\/wallet\/[^/]+\/risk$/.test(routePath))))
       ) ?? rateLimits[rateLimits.length - 1];
     const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
     const now = Date.now();
@@ -136,6 +141,19 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   app.setErrorHandler((error, request, reply) => {
     const requestId = request.id;
     const operation = `${request.method} ${request.url.split("?")[0]}`;
+    if (error instanceof PasskeyError) {
+      incrementCounter("api_errors", error.code);
+      logger.warn("passkey request failed", {
+        requestId,
+        operation,
+        errorCode: error.code,
+        context: { status: error.status },
+      });
+      const body: ApiErrorBody = {
+        error: { code: error.code, message: error.message },
+      };
+      return reply.status(error.status).send(body);
+    }
     if (error instanceof RekeyError) {
       incrementCounter("api_errors", error.code);
       logger.warn("request failed", {
@@ -265,6 +283,157 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   });
 
   app.options("/mcp", async (_request, reply) => reply.status(204).send());
+
+  // -------------------------------------------------------------- passkeys
+  // Real WebAuthn authentication. Availability is explicit: with neither
+  // DATABASE_URL nor PASSKEY_MEMORY_STORE=1 there is NO credential store and
+  // every flow responds 503 instead of silently degrading to volatile memory.
+  // A passkey session authenticates a dashboard identity only — it never
+  // authorizes a Solana transaction; the wallet adapter signs everything.
+  const credentialStore = createCredentialStore(process.env);
+  let passkeys: PasskeyService | null = null;
+  try {
+    if (credentialStore && config.passkey.rpId && config.passkey.allowedOrigins.length > 0) {
+      passkeys = new PasskeyService(credentialStore, config.passkey);
+    }
+  } catch (error) {
+    logger.warn("passkey auth disabled", {
+      operation: "buildServer",
+      errorCode: error instanceof PasskeyError ? error.code : "unknown",
+    });
+  }
+
+  const bearerToken = (request: { headers: Record<string, unknown> }): string | null => {
+    const header = request.headers.authorization;
+    if (typeof header !== "string") return null;
+    const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+    return match ? match[1] : null;
+  };
+
+  const requirePasskeys = (): PasskeyService => {
+    if (!passkeys) {
+      throw new PasskeyError(
+        "passkey_unavailable",
+        "Passkey authentication is not configured on this deployment. Set DATABASE_URL (production) or PASSKEY_MEMORY_STORE=1 (local development only) plus PASSKEY_RP_ID and PASSKEY_ALLOWED_ORIGINS.",
+        503,
+      );
+    }
+    return passkeys;
+  };
+
+  app.get("/api/auth/passkeys/status", async () => {
+    return {
+      available: passkeys !== null,
+      rpId: config.passkey.rpId || undefined,
+      originsConfigured: config.passkey.allowedOrigins.length > 0,
+      persistence: config.databaseUrl
+        ? "postgres"
+        : process.env.PASSKEY_MEMORY_STORE === "1"
+          ? "memory"
+          : "none",
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    };
+  });
+
+  app.post("/api/auth/passkeys/register/options", async (request, reply) => {
+    const service = requirePasskeys();
+    const body = request.body as { userId?: string } | null;
+    if (!body || typeof body.userId !== "string") {
+      throw new PasskeyError("invalid_request", "userId is required.", 400);
+    }
+    const { options, expiresAt } = await service.registrationOptions(body.userId);
+    return reply.send({
+      options,
+      expiresAt,
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
+
+  app.post("/api/auth/passkeys/register/verify", async (request, reply) => {
+    const service = requirePasskeys();
+    const body = request.body as { userId?: string; response?: unknown } | null;
+    if (!body || typeof body.userId !== "string" || !body.response) {
+      throw new PasskeyError("invalid_request", "userId and response are required.", 400);
+    }
+    const { credential } = await service.verifyRegistration(
+      body.userId,
+      body.response as Parameters<PasskeyService["verifyRegistration"]>[1],
+    );
+    return reply.send({
+      verified: true,
+      credential: { id: credential.id, createdAt: credential.createdAt, deviceType: credential.deviceType },
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
+
+  app.post("/api/auth/passkeys/authenticate/options", async (request, reply) => {
+    const service = requirePasskeys();
+    const body = request.body as { userId?: string } | null;
+    const { options, expiresAt } = await service.authenticationOptions(body?.userId);
+    return reply.send({
+      options,
+      expiresAt,
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
+
+  app.post("/api/auth/passkeys/authenticate/verify", async (request, reply) => {
+    const service = requirePasskeys();
+    const body = request.body as { response?: unknown } | null;
+    if (!body || !body.response) {
+      throw new PasskeyError("invalid_request", "response is required.", 400);
+    }
+    const session = await service.verifyAuthentication(
+      body.response as Parameters<PasskeyService["verifyAuthentication"]>[0],
+    );
+    return reply.send({
+      session: { token: session.token, expiresAt: session.expiresAt },
+      credential: { id: session.credentialId },
+      userId: session.userId,
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
+
+  app.get("/api/auth/session", async (request, reply) => {
+    const service = requirePasskeys();
+    const token = bearerToken(request);
+    if (!token) {
+      throw new PasskeyError("invalid_request", "A Bearer session token is required.", 401);
+    }
+    const session = await service.validateSession(token);
+    return reply.send({
+      authenticated: true,
+      userId: session.userId,
+      credentialId: session.credentialId,
+      expiresAt: session.expiresAt,
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
+
+  app.post("/api/auth/logout", async (request, reply) => {
+    const service = requirePasskeys();
+    const token = bearerToken(request);
+    if (!token) {
+      throw new PasskeyError("invalid_request", "A Bearer session token is required.", 401);
+    }
+    await service.logout(token);
+    return reply.send({ ok: true, passkeySessionDoesNotAuthorizeTransactions: true });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/auth/passkeys/credentials/:id/revoke", async (request, reply) => {
+    const service = requirePasskeys();
+    const token = bearerToken(request);
+    if (!token) {
+      throw new PasskeyError("invalid_request", "A Bearer session token is required.", 401);
+    }
+    const session = await service.validateSession(token);
+    await service.revokeCredential(session, request.params.id);
+    return reply.send({
+      ok: true,
+      revoked: request.params.id,
+      passkeySessionDoesNotAuthorizeTransactions: true,
+    });
+  });
 
   // ---------------------------------------------------------------- health
   // V-2: health checks are CACHED. The previous handler called the RPC and,

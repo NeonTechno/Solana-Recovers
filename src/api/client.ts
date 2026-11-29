@@ -170,3 +170,122 @@ export function createRecoveryPlan(
     body: JSON.stringify({ address, action, ...options }),
   });
 }
+// ---------------------------------------------------------------- passkeys --
+// Browser-side WebAuthn ceremonies against the ReKey passkey API. A passkey
+// session authenticates a dashboard identity ONLY — it never authorizes a
+// Solana transaction; every on-chain action is signed by the user's wallet.
+
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+
+export interface PasskeyStatus {
+  available: boolean;
+  rpId?: string;
+  originsConfigured: boolean;
+  persistence: "postgres" | "memory" | "none";
+  passkeySessionDoesNotAuthorizeTransactions: boolean;
+}
+
+export interface PasskeySessionInfo {
+  authenticated: boolean;
+  userId: string;
+  credentialId: string;
+  expiresAt: number;
+  passkeySessionDoesNotAuthorizeTransactions: boolean;
+}
+
+const PASSKEY_SESSION_KEY = "rekey.passkey.session";
+
+export function getStoredPasskeyToken(): string | null {
+  try {
+    return localStorage.getItem(PASSKEY_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredPasskeyToken(): void {
+  try {
+    localStorage.removeItem(PASSKEY_SESSION_KEY);
+  } catch {
+    // Storage unavailable (private mode): nothing to clear.
+  }
+}
+
+export function getPasskeyStatus(signal?: AbortSignal): Promise<PasskeyStatus> {
+  return requestJson<PasskeyStatus>("/api/auth/passkeys/status", { signal });
+}
+
+export async function registerPasskey(userId: string): Promise<{ credentialId: string }> {
+  const { options } = await requestJson<{
+    options: Parameters<typeof startRegistration>[0]["optionsJSON"];
+  }>("/api/auth/passkeys/register/options", {
+    method: "POST",
+    body: JSON.stringify({ userId }),
+  });
+  const attestation = await startRegistration({ optionsJSON: options });
+  const result = await requestJson<{ credential: { id: string } }>(
+    "/api/auth/passkeys/register/verify",
+    { method: "POST", body: JSON.stringify({ userId, response: attestation }) },
+  );
+  return { credentialId: result.credential.id };
+}
+
+export async function authenticatePasskey(userId?: string): Promise<PasskeySessionInfo> {
+  const { options } = await requestJson<{
+    options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
+  }>("/api/auth/passkeys/authenticate/options", {
+    method: "POST",
+    body: JSON.stringify(userId ? { userId } : {}),
+  });
+  const assertion = await startAuthentication({ optionsJSON: options });
+  const result = await requestJson<{
+    session: { token: string; expiresAt: number };
+    userId: string;
+    credential: { id: string };
+  }>("/api/auth/passkeys/authenticate/verify", {
+    method: "POST",
+    body: JSON.stringify({ response: assertion }),
+  });
+  try {
+    localStorage.setItem(PASSKEY_SESSION_KEY, result.session.token);
+  } catch {
+    // Storage unavailable: the session simply will not persist across reloads.
+  }
+  return {
+    authenticated: true,
+    userId: result.userId,
+    credentialId: result.credential.id,
+    expiresAt: result.session.expiresAt,
+    passkeySessionDoesNotAuthorizeTransactions: true,
+  };
+}
+
+export async function getPasskeySession(signal?: AbortSignal): Promise<PasskeySessionInfo> {
+  const token = getStoredPasskeyToken();
+  if (!token) throw new ApiRequestError("No passkey session is stored locally.", 401, "no_session");
+  return requestJson<PasskeySessionInfo>("/api/auth/session", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+}
+
+export async function logoutPasskey(): Promise<void> {
+  const token = getStoredPasskeyToken();
+  if (token) {
+    await requestJson<{ ok: boolean }>("/api/auth/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+  clearStoredPasskeyToken();
+}
+
+export async function revokePasskey(credentialId: string): Promise<void> {
+  const token = getStoredPasskeyToken();
+  if (!token) throw new ApiRequestError("A passkey session is required.", 401, "no_session");
+  await requestJson(`/api/auth/passkeys/credentials/${encodeURIComponent(credentialId)}/revoke`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  clearStoredPasskeyToken();
+}
