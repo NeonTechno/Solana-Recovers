@@ -154,6 +154,40 @@ export const TOOLS = [
     },
   },
   {
+    name: "rekey_propose_transaction",
+    description:
+      "Build an unsigned transaction proposal for a ReKey instruction after validating the requested action against live on-chain state. Returns an advisoryOnly plan for the user's wallet to review and sign. This tool never signs or submits.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { type: "string", description: "Base58 Solana address of the initial owner." },
+        action: {
+          type: "string",
+          enum: [
+            "initialize_wallet",
+            "update_recovery_policy",
+            "initiate",
+            "approve",
+            "cancel",
+            "execute",
+            "expire",
+            "withdraw_sol",
+          ],
+          description: "The program instruction to propose.",
+        },
+        actor: { type: "string", description: "Public key expected to sign the transaction." },
+        nonce: { type: "integer", description: "Recovery request nonce, for approve/cancel/execute/expire." },
+        newOwner: { type: "string", description: "New owner address, for initiate." },
+        guardians: { type: "array", items: { type: "string" }, description: "Guardian addresses, for initialize_wallet / update_recovery_policy." },
+        threshold: { type: "integer", description: "Approval threshold, for initialize_wallet / update_recovery_policy." },
+        delaySeconds: { type: "integer", description: "Timelock in seconds, for initialize_wallet / update_recovery_policy." },
+        amount: { type: "integer", description: "Lamports, for withdraw_sol." },
+        recipient: { type: "string", description: "Recipient, for withdraw_sol." },
+      },
+      required: ["address", "action"],
+    },
+  },
+  {
     name: "rekey_get_service_readiness",
     description:
       "Readiness probe for agents: cluster, program id, RPC reachability and whether the ReKey program is actually deployed on that cluster. Read-only.",
@@ -279,7 +313,8 @@ export async function dispatch(
       };
     }
 
-    case "rekey_preflight_action": {
+    case "rekey_preflight_action":
+    case "rekey_propose_transaction": {
       const address = requireString(args, "address");
       const action = requireString(args, "action");
       const allowed: RecoveryAction[] = [
