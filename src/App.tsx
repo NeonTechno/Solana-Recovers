@@ -13,6 +13,7 @@ import { getHealth } from "./api/client";
 import type { ApiHealth } from "./api/types";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
 import { AsciiField } from "./AsciiField";
+import { CursorHalo } from "./CursorHalo";
 import { ReKeyIllustration } from "./components/ReKeyIllustration";
 
 type Tab = "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards";
@@ -208,6 +209,7 @@ function App() {
   return (
     <div className="app-shell">
       <AsciiField />
+      <CursorHalo />
       <aside ref={mobileSidebarRef} id="primary-sidebar" aria-label="Primary navigation" className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark"><img src="/rekey-logo.jpg" alt="" width="40" height="40" /></div>
@@ -296,6 +298,42 @@ function App() {
                 <ReKeyIllustration name="resilience" className="rk-hero-resilience" label="ReKey resilience mascot illustration" />
                 <ReKeyIllustration name="guardians" className="rk-hero-guardians" label="ReKey guardian illustration" />
                 <span className="rk-art-spark rk-art-spark-one">✦</span><span className="rk-art-spark rk-art-spark-two">✧</span>
+              </div>
+            </section>
+            <section className="quest-deck" aria-labelledby="quest-deck-title">
+              <div className="quest-deck-heading">
+                <div>
+                  <span className="section-kicker">LIFELINE QUEST BOARD</span>
+                  <h2 id="quest-deck-title">Make your next move count.</h2>
+                  <p>Explore the recovery tools at your own pace. Each mission opens a real product surface — demo states stay clearly labelled.</p>
+                </div>
+                <span className="quest-deck-tag"><span /> DEVNET EXPLORER</span>
+              </div>
+              <div className="quest-grid">
+                <button className="quest-card quest-card-guardians" type="button" onClick={() => selectTab("guardians")}>
+                  <span className="quest-card-art"><ReKeyIllustration name="guardians" /></span>
+                  <span className="quest-card-meta"><span>MISSION 01</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <strong>Build your circle</strong>
+                  <small>Explore guardian roles and the 2-of-3 approval model.</small>
+                </button>
+                <button className="quest-card quest-card-recovery" type="button" onClick={() => selectTab("recovery")}>
+                  <span className="quest-card-art"><ReKeyIllustration name="recovery" /></span>
+                  <span className="quest-card-meta"><span>MISSION 02</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <strong>Run a recovery drill</strong>
+                  <small>Try the clearly marked sandbox before any real recovery action.</small>
+                </button>
+                <button className="quest-card quest-card-rewards" type="button" onClick={() => selectTab("rewards")}>
+                  <span className="quest-card-art"><ReKeyIllustration name="rewards" /></span>
+                  <span className="quest-card-meta"><span>MISSION 03</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <strong>Check your resilience</strong>
+                  <small>Inspect the deterministic score and available milestones.</small>
+                </button>
+                <button className="quest-card quest-card-activity" type="button" onClick={() => selectTab("activity")}>
+                  <span className="quest-card-art"><ReKeyIllustration name="activity" /></span>
+                  <span className="quest-card-meta"><span>MISSION 04</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
+                  <strong>Read the signals</strong>
+                  <small>Review wallet activity and recovery events from the API.</small>
+                </button>
               </div>
             </section>
             <section className="stats-grid">
