@@ -13,30 +13,24 @@ services:
     runtime: node
     repo: https://github.com/NeonTechno/Solana-Recovers
     branch: main
-    buildCommand: npm install && npm install --prefix server
+    buildCommand: npm ci --include=dev && npm ci --prefix server --include=dev
     startCommand: npm run start --prefix server
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
       - key: REKEY_ENV
         value: devnet
-      - key: SOLANA_RPC_URL
-        sync: false
       - key: REKEY_PROGRAM_ID
         value: CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS
       # Must match the static site's public origin. Keep these in agreement.
       - key: REKEY_CORS_ORIGINS
         value: https://solana-recovers.onrender.com
-      - key: AI_BASE_URL
-        sync: false
-      - key: AI_API_KEY
-        sync: false
 
   - type: static
     name: solana-recovers
     repo: https://github.com/NeonTechno/Solana-Recovers
     branch: main
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     staticPublishPath: ./dist
     autoDeploy: true
     envVars:
