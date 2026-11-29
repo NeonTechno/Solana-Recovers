@@ -13,6 +13,7 @@ providers: RPC failures are injected into a mock connection
 | MCP/AI hardening | `cd server && npm test` (`test/agent-hardening.test.ts`) | Argument validation, truncation flags, CORS preflight, AI fallback claims |
 | Regression V-1..V-4 | `cd server && npm test` (`test/regression-v1-v4.test.ts`) | Pagination, event decoding, API hardening regressions |
 | MCP core | `cd server && npm test` (`test/mcp.test.ts`) | Tool schemas and happy paths |
+| Network intel (Firecrawl) | `cd server && npm test` (`test/network-intel.test.ts`) | Scraper outage/429/malformed output degrade to `available:false`; never a fabricated status |
 | Frontend API client | `npm test` (root, `tests/apiClient.test.js`) | Network/timeout/HTTP error mapping, friendly 429/5xx fallbacks |
 | Production build | `npm run build` (root) | Vite build incl. type-checked frontend |
 
@@ -64,6 +65,14 @@ appropriate recovery/retry behaviour.
 | Expire a non-expired request | `not_expired` |
 | Initiate while a request is active | plan warning "already active" |
 | Two concurrent Pending requests | deterministic lowest active nonce surfaced |
+
+### Network intel (Firecrawl)
+
+| Scenario | Injection | Expected |
+| --- | --- | --- |
+| Firecrawl not configured | no `FIRECRAWL_API_KEY` | `available:false` `not_configured`; route still 200 |
+| Firecrawl outage / 429 / empty page | failing fetch impl | `available:false`, no fabricated status, negative result cached |
+| Status page operational / incident | canned markdown | `operational` / `degraded` with extracted incidents, `advisoryOnly: true` |
 
 ### AI / MCP
 

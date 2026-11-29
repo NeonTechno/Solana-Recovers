@@ -23,6 +23,7 @@ import type {
 import { loadConfig, type ServerConfig } from "../config.ts";
 import { createConnection } from "../solana/read.ts";
 import { RekeyError, RekeyService } from "../services/rekey.ts";
+import { getNetworkIntel } from "../services/networkIntel.ts";
 import { createLogger, describeError } from "../observability/logger.ts";
 import { incrementCounter, observeLatency } from "../observability/metrics.ts";
 
@@ -156,6 +157,12 @@ export const TOOLS = [
     name: "rekey_get_service_readiness",
     description:
       "Readiness probe for agents: cluster, program id, RPC reachability and whether the ReKey program is actually deployed on that cluster. Read-only.",
+    inputSchema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "rekey_get_network_status",
+    description:
+      "Advisory Solana network status scraped from the public status page via Firecrawl. THIRD-PARTY data, not protocol state; may be stale and is unavailable without a configured Firecrawl key. Read-only.",
     inputSchema: { type: "object", properties: {}, required: [] },
   },
 ] as const;
@@ -312,6 +319,10 @@ export async function dispatch(
         aiConfigured: config.ai.configured,
         version: "1.0.0",
       };
+    }
+
+    case "rekey_get_network_status": {
+      return getNetworkIntel(config);
     }
 
     case "rekey_get_wallet_health": {

@@ -14,6 +14,7 @@ import {
   askAssistant,
   createRecoveryPlan,
   getActivity,
+  getNetworkIntel,
   getRecoveryRequests,
   getRewards,
   getWalletSummary,
@@ -22,6 +23,7 @@ import type {
   ApiHealth,
   AssistantIntent,
   LifelineReward,
+  NetworkIntel,
   RecoveryAction,
   RecoveryPlan,
   RecoveryRequestView,
@@ -375,7 +377,70 @@ const MCP_TOOLS = [
   "rekey_get_resilience_score",
   "rekey_get_rewards",
   "rekey_get_wallet_health",
+  "rekey_get_network_status",
 ];
+
+function NetworkIntelCard() {
+  const [intel, setIntel] = useState<NetworkIntel | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    getNetworkIntel(controller.signal)
+      .then(result => setIntel(result))
+      .catch(() => setIntel(null))
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [refreshTick]);
+
+  const stateClass = loading ? "loading" : intel?.available ? intel.status : "unavailable";
+  const stateLabel = loading
+    ? "Checking network status…"
+    : intel?.available
+      ? intel.status === "operational" ? "Network operational" : "Incidents reported"
+      : intel?.reason === "not_configured"
+        ? "Network intel not configured"
+        : "Network intel unavailable";
+
+  return (
+    <section className="intel-card" aria-labelledby="intel-heading">
+      <div className="panel-heading">
+        <div>
+          <span className="section-kicker">LIVE NETWORK INTEL · FIRECRAWL</span>
+          <h3 id="intel-heading">Solana network pulse</h3>
+        </div>
+        <button type="button" className="icon-button" onClick={() => setRefreshTick(t => t + 1)} disabled={loading} aria-label="Refresh network status">
+          <RefreshCw size={15} className={loading ? "intel-spinning" : undefined} aria-hidden="true" />
+        </button>
+      </div>
+      <div className={`intel-status-row intel-${stateClass}`}>
+        <span className="intel-dot" aria-hidden="true" />
+        <strong>{stateLabel}</strong>
+      </div>
+      {intel?.available ? (
+        <>
+          <p className="intel-headline">{intel.headline}</p>
+          {intel.incidents.length > 0 && (
+            <ul className="intel-incidents">
+              {intel.incidents.map((incident, index) => <li key={index}>{incident}</li>)}
+            </ul>
+          )}
+          <p className="intel-meta">
+            Scraped from <code>status.solana.com</code> via Firecrawl · {intel.fetchedAt ? new Date(intel.fetchedAt * 1000).toLocaleTimeString() : "—"} · third-party, advisory only
+          </p>
+        </>
+      ) : (
+        <p className="intel-meta">
+          {intel?.reason === "not_configured"
+            ? "Set FIRECRAWL_API_KEY on the API service to enable live network intelligence. Nothing is shown rather than a guessed status."
+            : "The live status could not be retrieved right now. Nothing is shown rather than a guessed status — check again shortly."}
+        </p>
+      )}
+    </section>
+  );
+}
 
 function McpSurface({ health, apiStatus }: SurfaceProps) {
   const [copied, setCopied] = useState(false);
@@ -410,7 +475,8 @@ function McpSurface({ health, apiStatus }: SurfaceProps) {
         <article className="mcp-info-card mcp-transport"><span className="section-kicker">TRANSPORT</span><strong>stdio</strong><p>Local process transport from the MCP client. There is no HTTP MCP endpoint in contract v1.0.0.</p><code>ReKey MCP Gateway · stdio</code></article>
         <article className="mcp-info-card mcp-health"><span className="section-kicker">GATEWAY HEALTH</span><strong className={`health-text health-${apiStatus}`}>{healthLabel}</strong><p>Health is read from <code>GET /api/health</code>; MCP tools remain read-only.</p><span className={`health-indicator health-${apiStatus}`}><i aria-hidden="true" />{apiStatus === "online" ? `API v${health?.version ?? "—"}` : apiStatus === "checking" ? "Checking" : "Reconnect when available"}</span></article>
       </div>
-      <section className="mcp-tools-panel" aria-labelledby="mcp-tools-heading"><div className="panel-heading"><div><span className="section-kicker">8 CONTRACTED TOOLS</span><h3 id="mcp-tools-heading">Public reads only</h3></div><Users size={19} aria-hidden="true" /></div><ul className="mcp-tool-list">{MCP_TOOLS.map((tool, index) => <li key={tool}><span className="tool-index">0{index + 1}</span><code>{tool}</code><span className="tool-read-only">READ ONLY</span></li>)}</ul></section>
+      <section className="mcp-tools-panel" aria-labelledby="mcp-tools-heading"><div className="panel-heading"><div><span className="section-kicker">{MCP_TOOLS.length} CONTRACTED TOOLS</span><h3 id="mcp-tools-heading">Public reads only</h3></div><Users size={19} aria-hidden="true" /></div><ul className="mcp-tool-list">{MCP_TOOLS.map((tool, index) => <li key={tool}><span className="tool-index">{String(index + 1).padStart(2, "0")}</span><code>{tool}</code><span className="tool-read-only">READ ONLY</span></li>)}</ul></section>
+      <NetworkIntelCard />
       <section className="mcp-config-panel" aria-labelledby="mcp-config-heading"><div className="panel-heading"><div><span className="section-kicker">CLIENT CONFIGURATION</span><h3 id="mcp-config-heading">Add ReKey to your MCP client</h3></div><MessageCircle size={19} aria-hidden="true" /></div><pre><code>{configSnippet}</code></pre><div className="mcp-config-footer"><p>The contract defines stdio transport but not a packaged launcher path. Replace the marked path with the entrypoint from your ReKey backend install.</p><button type="button" className="secondary-button" onClick={() => void copyConfig()}><Copy size={15} aria-hidden="true" />{copied ? "Copied" : "Copy config"}</button></div>{copyError && <p className="inline-error" role="alert">{copyError}</p>}</section>
     </section>
   );

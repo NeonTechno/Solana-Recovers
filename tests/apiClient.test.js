@@ -7,6 +7,7 @@ import {
   createRecoveryPlan,
   getActivity,
   getHealth,
+  getNetworkIntel,
   getRecoveryRequests,
   getRewards,
   getWalletSummary,
@@ -138,6 +139,37 @@ test("a 429 keeps the server-provided contract code when one is present", async 
     assert.equal(error.status, 429);
     assert.equal(error.code, "rate_limited");
     assert.equal(error.message, "Slow down");
+    return true;
+  });
+});
+
+test("network intel returns the advisory contract envelope", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    available: true,
+    status: "operational",
+    headline: "All Solana systems are reported operational.",
+    incidents: [],
+    source: "https://status.solana.com",
+    fetchedAt: 1_700_000_000,
+    advisoryOnly: true,
+    cluster: "devnet",
+    time: 1_700_000_001,
+  }), { status: 200 });
+
+  const intel = await getNetworkIntel();
+  assert.equal(intel.advisoryOnly, true);
+  assert.equal(intel.status, "operational");
+  assert.equal(intel.source, "https://status.solana.com");
+});
+
+test("network intel keeps the graceful unavailable envelope even on 5xx", async () => {
+  globalThis.fetch = async () => new Response("", { status: 503 });
+
+  await assert.rejects(getNetworkIntel(), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 503);
+    assert.equal(error.code, "server_error");
+    assert.match(error.message, /temporarily unavailable/i);
     return true;
   });
 });

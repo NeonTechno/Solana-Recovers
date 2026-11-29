@@ -2665,3 +2665,92 @@ a {
   .quest-card, .quest-card-art svg, .quest-card::after { transition:none !important; }
   .quest-card:hover { transform:none; }
 }
+
+/* ===========================================================================
+   UI/UX polish pass — ambient depth, micro-interactions, network intel card
+   =========================================================================== */
+
+/* Ambient aurora: two slow-drifting light orbs behind the main area. */
+.app-shell { position: relative; }
+.app-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(600px 420px at 82% -6%, rgba(152, 117, 255, 0.14), transparent 65%),
+    radial-gradient(520px 380px at 12% 108%, rgba(85, 215, 193, 0.10), transparent 65%);
+}
+.main-area { position: relative; z-index: 1; }
+
+/* Gradient page title with a slow shimmer. */
+.page-heading h1 {
+  background: linear-gradient(94deg, #f0f1fa 12%, #b79dff 46%, #6fe3cd 78%, #f0f1fa 96%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: title-shimmer 9s ease-in-out infinite;
+}
+@keyframes title-shimmer {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+/* Nav and card micro-interactions. */
+.nav-item { position: relative; }
+.nav-item.active { box-shadow: inset 2px 0 #a78bfa, 0 0 18px rgba(167, 139, 250, 0.12); }
+.stat-card, .panel { transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.stat-card:hover {
+  transform: translateY(-2px);
+  border-color: #3a3160;
+  box-shadow: 0 10px 30px rgba(124, 92, 231, 0.13);
+}
+.primary-button:hover { box-shadow: 0 4px 22px rgba(152, 117, 255, 0.35); }
+
+/* Network intel (Firecrawl) card. */
+.intel-card {
+  margin-top: 15px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: linear-gradient(145deg, #121828, #101420);
+}
+.intel-status-row { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; }
+.intel-status-row strong { font: 600 14px 'Space Grotesk'; letter-spacing: -0.2px; color: #dfe3ee; }
+.intel-dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: #5a6478;
+  display: inline-block;
+}
+.intel-operational .intel-dot {
+  background: #50d9b8;
+  box-shadow: 0 0 12px rgba(80, 217, 184, 0.65);
+  animation: intel-pulse 2.4s ease-in-out infinite;
+}
+.intel-degraded .intel-dot {
+  background: #f5b85e;
+  box-shadow: 0 0 12px rgba(245, 184, 94, 0.6);
+  animation: intel-pulse 1.6s ease-in-out infinite;
+}
+.intel-degraded .intel-status-row strong { color: #f2cd8f; }
+.intel-loading .intel-dot, .intel-unavailable .intel-dot { background: #5a6478; }
+@keyframes intel-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.intel-headline { font-size: 12px; color: #aeb6c9; margin: 4px 0 10px; line-height: 1.55; }
+.intel-incidents { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 5px; }
+.intel-incidents li { font-size: 11px; color: #e8c98f; line-height: 1.5; }
+.intel-meta { font-size: 10px; color: #7d879c; margin: 8px 0 0; line-height: 1.6; }
+.intel-meta code { font-family: 'DM Mono', monospace; font-size: 9px; color: #9d93c9; }
+.intel-spinning { animation: intel-rotate 0.9s linear infinite; }
+@keyframes intel-rotate { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-heading h1 { animation: none; }
+  .intel-dot { animation: none !important; }
+  .intel-spinning { animation: none; }
+  .stat-card:hover { transform: none; }
+}
