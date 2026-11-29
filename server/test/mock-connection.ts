@@ -5,6 +5,7 @@
  * are exercised against genuine byte layouts, without touching the network.
  */
 
+import { createHash } from "node:crypto";
 import { PublicKey } from "@solana/web3.js";
 import type { Connection } from "@solana/web3.js";
 import {
@@ -18,7 +19,7 @@ import type { RecoveryStatus } from "../../shared/types.ts";
 export const OWNER = new PublicKey("HaL4pxafw7Y7kD4UrBfBVPaK9Xr4E8KhWS8MYnVCfJsK");
 export const NEW_OWNER = new PublicKey("CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS");
 
-const DISCRIMINATOR = Buffer.alloc(8, 7);
+const accountDiscriminator = (name: string) => createHash("sha256").update("account:" + name).digest().subarray(0, 8);
 
 export function encodeWalletConfig(options: {
   initialOwner: PublicKey;
@@ -27,14 +28,15 @@ export function encodeWalletConfig(options: {
   threshold: number;
   delaySeconds: number;
   nextNonce: number;
+  activeRecoveryNonce?: number | null;
   policyVersion: number;
   bump: number;
 }): Buffer {
   const size =
-    8 + 32 + 32 + 4 + 5 * 32 + 1 + 8 + 8 + 8 + 1;
+    8 + 32 + 32 + 4 + 5 * 32 + 1 + 8 + 8 + 9 + 8 + 1;
   const buf = Buffer.alloc(size);
   let off = 0;
-  DISCRIMINATOR.copy(buf, off);
+  accountDiscriminator("WalletConfig").copy(buf, off);
   off += 8;
   options.initialOwner.toBuffer().copy(buf, off);
   off += 32;
@@ -52,6 +54,15 @@ export function encodeWalletConfig(options: {
   off += 8;
   buf.writeBigUInt64LE(BigInt(options.nextNonce), off);
   off += 8;
+  if (options.activeRecoveryNonce === undefined || options.activeRecoveryNonce === null) {
+    buf.writeUInt8(0, off);
+    off += 1;
+  } else {
+    buf.writeUInt8(1, off);
+    off += 1;
+    buf.writeBigUInt64LE(BigInt(options.activeRecoveryNonce), off);
+    off += 8;
+  }
   buf.writeBigUInt64LE(BigInt(options.policyVersion), off);
   off += 8;
   buf.writeUInt8(options.bump, off);
@@ -73,7 +84,7 @@ export function encodeRecoveryRequest(options: {
   const size = 8 + 32 + 32 + 8 + 8 + 8 + 8 + 8 + 4 + 5 * 32 + 1 + 1;
   const buf = Buffer.alloc(size);
   let off = 0;
-  DISCRIMINATOR.copy(buf, off);
+  accountDiscriminator("RecoveryRequest").copy(buf, off);
   off += 8;
   options.walletConfig.toBuffer().copy(buf, off);
   off += 32;
@@ -159,6 +170,7 @@ export function installWallet(
       threshold: options.threshold,
       delaySeconds: options.delaySeconds,
       nextNonce: options.nextNonce,
+      activeRecoveryNonce: options.activeRecoveryNonce ?? null,
       policyVersion: options.policyVersion ?? 1,
       bump: 255,
     }),
