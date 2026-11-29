@@ -58,6 +58,7 @@ Supported action names are defined by `RecoveryAction` in `shared/types.ts`:
 - `cancel`
 - `execute`
 - `expire`
+- `close_recovery_request` (terminal requests only; rent is refunded to the current owner)
 - `withdraw_sol`
 
 A successful plan response means the API could prepare a well-formed proposal from the state it read. It does **not** guarantee the transaction will succeed: the program independently checks account constraints, authorization, policy version, nonce, threshold, timelock and expiry when the instruction executes.
