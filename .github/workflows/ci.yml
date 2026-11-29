@@ -23,11 +23,13 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
+        run: npm ci --include=dev
       - name: Dependency audit (fail on high severity)
         run: npm audit --audit-level=high
       - name: Typecheck and build
         run: npm run build
+      - name: Frontend and API-client tests
+        run: npm test
 
   server:
     name: Application API, MCP and AI tests
