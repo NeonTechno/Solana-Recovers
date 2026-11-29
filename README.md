@@ -277,7 +277,7 @@ For remote MCP clients that support Streamable HTTP, use:
 https://rekey-api-production.onrender.com/mcp
 ```
 
-The hosted endpoint is stateless and exposes twelve read-only tools. `rekey_propose_transaction` returns an unsigned instruction plan for wallet review; it never signs or submits. Browser-based MCP Inspector sessions from `localhost:6274` are included in the API CORS allowlist. Readiness correctly remains false until the Anchor program is actually deployed to Devnet.
+The hosted endpoint is stateless and exposes thirteen read-only tools. `rekey_propose_transaction` returns an unsigned instruction plan for wallet review; it never signs or submits. Browser-based MCP Inspector sessions from `localhost:6274` are included in the API CORS allowlist. Readiness correctly remains false until the Anchor program is actually deployed to Devnet.
 
 ### Rust checks
 
@@ -360,7 +360,8 @@ Keep pull requests focused and explain the security implications of protocol cha
 
 | Document | Contents |
 | --- | --- |
-| [Architecture](docs/architecture.md) | Program accounts, instructions, state machine and existing-wallet migration boundary. |\n| [API and MCP contract](docs/api-contracts.md) | HTTP routes, read-only MCP tools, advisory plan semantics and error contract. |
+| [Architecture](docs/architecture.md) | Program accounts, instructions, state machine and existing-wallet migration boundary. 
+| [API and MCP contract](docs/api-contracts.md) | HTTP routes, read-only MCP tools, advisory plan semantics and error contract. |
 | [Security model](docs/security-model.md) | Threats, implemented controls, test coverage and deployment gates. |
 | [Transaction lifecycle](docs/TRANSACTION_LIFECYCLE.md) | Recovery transitions, unsigned plans, signing and confirmation semantics. |
 | [Error handling](docs/ERROR_HANDLING.md) | API/MCP error taxonomy, retry policy and safe degradation. |
