@@ -177,6 +177,11 @@ pub mod rekey_program {
         let request = &mut ctx.accounts.recovery_request;
         let now = Clock::get()?.unix_timestamp;
         expire_recovery_transition(request, now)?;
+
+        emit!(RecoveryExpired {
+            wallet: request.wallet_config,
+            request: request.key(),
+        });
         Ok(())
     }
 
@@ -260,6 +265,9 @@ fn record_guardian_approval(
         RecoveryError::InvalidRecoveryState
     );
     require!(now <= request.expires_at, RecoveryError::RecoveryExpired);
+    // Do not let a request reach its approval threshold after the owner's
+    // cancellation window has closed.
+    require!(now < request.execute_after, RecoveryError::TimelockActive);
     require!(
         !request.approvals.contains(&guardian),
         RecoveryError::DuplicateApproval
@@ -296,6 +304,19 @@ fn execute_recovery_transition(
     );
     require!(now >= request.execute_after, RecoveryError::TimelockActive);
     require!(now <= request.expires_at, RecoveryError::RecoveryExpired);
+    // The owner may have changed through an earlier recovery without a policy
+    // update. Never let a stale request silently restore a previous owner.
+    require!(request.new_owner != wallet.owner, RecoveryError::SameOwner);
+    // A newer request supersedes older requests. Only the latest nonce may
+    // change wallet ownership.
+    let expected_next_nonce = request
+        .nonce
+        .checked_add(1)
+        .ok_or(RecoveryError::ArithmeticOverflow)?;
+    require!(
+        expected_next_nonce == wallet.next_nonce,
+        RecoveryError::SupersededRequest
+    );
 
     let previous_owner = wallet.owner;
     wallet.owner = request.new_owner;
@@ -611,6 +632,12 @@ pub struct RecoveryExecuted {
 }
 
 #[event]
+pub struct RecoveryExpired {
+    pub wallet: Pubkey,
+    pub request: Pubkey,
+}
+
+#[event]
 pub struct SolWithdrawn {
     pub wallet: Pubkey,
     pub recipient: Pubkey,
@@ -663,6 +690,8 @@ pub enum RecoveryError {
     InvalidRecipient,
     #[msg("Arithmetic overflow.")]
     ArithmeticOverflow,
+    #[msg("A newer recovery request exists; this one has been superseded.")]
+    SupersededRequest,
 }
 
 #[cfg(test)]
@@ -680,7 +709,8 @@ mod tests {
             guardians: vec![key(2), key(3), key(4)],
             threshold: 2,
             delay_seconds: MIN_DELAY_SECONDS,
-            next_nonce: 0,
+            // One request (nonce 0) has already been created in this fixture.
+            next_nonce: 1,
             policy_version: 1,
             bump: 1,
         }
@@ -767,6 +797,47 @@ mod tests {
         let mut expired_request = recovery_request(&wallet);
         expired_request.expires_at = 1_000;
         assert!(record_guardian_approval(&wallet, &mut expired_request, key(2), 1_001).is_err());
+    }
+
+    #[test]
+    fn approvals_must_land_inside_the_owner_cancellation_window() {
+        let wallet = wallet_config();
+        let mut inside_window = recovery_request(&wallet);
+        let before_deadline = inside_window.execute_after - 1;
+        assert!(record_guardian_approval(&wallet, &mut inside_window, key(2), before_deadline).is_ok());
+
+        let mut at_deadline = recovery_request(&wallet);
+        let deadline = at_deadline.execute_after;
+        assert!(record_guardian_approval(&wallet, &mut at_deadline, key(2), deadline).is_err());
+        assert!(at_deadline.approvals.is_empty());
+    }
+
+    #[test]
+    fn a_newer_recovery_request_supersedes_older_requests() {
+        let mut wallet = wallet_config();
+        wallet.next_nonce = 2;
+        let mut request = recovery_request(&wallet);
+        request.status = RecoveryStatus::Approved;
+        request.approvals = vec![key(2), key(3)];
+
+        let now = request.execute_after;
+        assert!(execute_recovery_transition(&mut wallet, &mut request, now).is_err());
+        assert_eq!(wallet.owner, key(1));
+        assert_eq!(request.status, RecoveryStatus::Approved);
+    }
+
+    #[test]
+    fn execution_rejects_a_proposed_owner_who_is_already_current() {
+        let mut wallet = wallet_config();
+        let mut request = recovery_request(&wallet);
+        request.status = RecoveryStatus::Approved;
+        request.approvals = vec![key(2), key(3)];
+        request.new_owner = wallet.owner;
+
+        let now = request.execute_after;
+        assert!(execute_recovery_transition(&mut wallet, &mut request, now).is_err());
+        assert_eq!(wallet.owner, key(1));
+        assert_eq!(request.status, RecoveryStatus::Approved);
     }
 
     #[test]
