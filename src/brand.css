@@ -2665,3 +2665,9 @@ a {
   .quest-card, .quest-card-art svg, .quest-card::after { transition:none !important; }
   .quest-card:hover { transform:none; }
 }
+
+.test-wallet-panel { display:grid; gap:14px; margin-block:14px; }
+.test-wallet-panel .rk-detail-actions { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.test-wallet-panel .rk-detail-actions .secondary-button,
+.test-wallet-panel .rk-detail-actions .text-action { min-height:44px; }
+.test-wallet-panel .rk-detail-actions :is(button,a):focus-visible { outline:3px solid var(--accent-cyan); outline-offset:3px; }

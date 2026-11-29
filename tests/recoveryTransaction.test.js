@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { buildRecoveryInstruction, REKEY_PROGRAM_ID } from "../src/security/recoveryTransaction.ts";
 
+const anchorConfig = readFileSync(new URL("../Anchor.toml", import.meta.url), "utf8");
+const anchorProgramId = anchorConfig.match(/^\[programs\.devnet\]\s*\r?\nrekey_program\s*=\s*"([^"]+)"/m)?.[1];
+const exampleEnv = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
+const exampleProgramId = exampleEnv.match(/^REKEY_PROGRAM_ID=(\S+)$/m)?.[1];
+const renderConfig = readFileSync(new URL("../render.yaml", import.meta.url), "utf8");
+const renderProgramId = renderConfig.match(/^[ \t]*-[ \t]*key:[ \t]*REKEY_PROGRAM_ID[ \t]*\r?\n[ \t]*value:[ \t]*(\S+)/m)?.[1];
+const programSource = readFileSync(new URL("../programs/rekey/src/lib.rs", import.meta.url), "utf8");
+const sourceProgramId = programSource.match(/declare_id!\("([^"]+)"\);/)?.[1];
+const serverSolana = readFileSync(new URL("../server/solana/read.ts", import.meta.url), "utf8");
+const serverProgramId = serverSolana.match(/process\.env\.REKEY_PROGRAM_ID\s*\?\?\s*"([^"]+)"/)?.[1];
+assert.ok(anchorProgramId, "Anchor.toml must define a Devnet program ID");
+
 const addressFromByte = byte => new PublicKey(new Uint8Array(32).fill(byte));
 const signer = addressFromByte(8);
 const initialOwner = addressFromByte(7);
-const programId = new PublicKey(REKEY_PROGRAM_ID);
+const programId = new PublicKey(anchorProgramId);
 
 function plan(overrides = {}) {
   const { args: argumentOverrides, accounts: accountOverrides, ...planOverrides } = overrides;
@@ -26,7 +39,7 @@ function plan(overrides = {}) {
   return {
     mode: "live",
     action: "approve",
-    programId: REKEY_PROGRAM_ID,
+    programId: anchorProgramId,
     accounts: {
       walletConfig: walletConfig.toBase58(),
       recoveryRequest: recoveryRequest.toBase58(),
@@ -40,11 +53,19 @@ function plan(overrides = {}) {
   };
 }
 
+test("frontend, program, server, and deployment config use the Devnet program ID from Anchor.toml", () => {
+  assert.equal(REKEY_PROGRAM_ID, anchorProgramId);
+  assert.equal(exampleProgramId, anchorProgramId);
+  assert.equal(renderProgramId, anchorProgramId);
+  assert.equal(sourceProgramId, anchorProgramId);
+  assert.equal(serverProgramId, anchorProgramId);
+});
+
 test("approval instructions use the Anchor discriminator and the connected guardian signer", async () => {
   const instruction = await buildRecoveryInstruction(plan(), signer, initialOwner.toBase58());
   const discriminator = createHash("sha256").update("global:approve_recovery").digest().subarray(0, 8);
 
-  assert.equal(instruction.programId.toBase58(), REKEY_PROGRAM_ID);
+  assert.equal(instruction.programId.toBase58(), anchorProgramId);
   assert.equal(instruction.data.length, 8);
   assert.deepEqual(new Uint8Array(instruction.data), Uint8Array.from(discriminator));
   assert.deepEqual(instruction.keys.map(key => [key.pubkey.toBase58(), key.isSigner, key.isWritable]), [

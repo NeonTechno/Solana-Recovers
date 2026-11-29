@@ -47,8 +47,8 @@ The original account remains controlled by its original key. Never imply that Re
 
 ## Important limitations
 
-- The current frontend recovery actions are simulations only.
+- The guardian-flow sandbox is simulated. A separate API-backed recovery center can prepare a live plan, but wallet signing and transaction submission require separate user actions; the configured Devnet program has no account, so no recovery is currently confirmed on-chain.
 - The Anchor source is not yet SBF-built or deployed.
 - The current vault supports SOL only; SPL token custody is a later milestone.
 - Passkey verification is not implemented yet. The current on-chain guardian approval path uses normal Solana transaction signatures.
-- A public placeholder program ID is present. Generate and sync a deployment keypair securely before deployment.
+- The configured program ID is `CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS`; it is not deployed to Devnet. Do not generate or commit a deployment keypair from this repository.

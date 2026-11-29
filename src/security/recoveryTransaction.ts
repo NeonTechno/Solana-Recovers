@@ -5,7 +5,7 @@ import {
 } from "@solana/web3.js";
 import type { RecoveryAction, RecoveryPlan } from "../api/types";
 
-export const REKEY_PROGRAM_ID = "284Xsc92KLKwKb7gBYAB8CXWc979FHL11tc185UYqcbP";
+export const REKEY_PROGRAM_ID = "CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS";
 
 const INSTRUCTION_NAMES: Record<RecoveryAction, string> = {
   initiate: "initiate_recovery",

@@ -4,12 +4,13 @@
 
 ReKey explores a safer recovery model combining device-bound passkeys, trusted guardians and Solana program-enforced authority changes.
 
-> **Prototype status:** The current Render app has a live Devnet wallet-connection dashboard and a browser-only recovery-flow simulation. The Anchor program now contains the first on-chain milestone: wallet/vault initialization, guardian policy management, recovery requests, threshold approvals, owner cancellation, timelock enforcement, expiry and SOL withdrawals. The program is undergoing CI compilation checks; it has not yet been SBF-built, deployed to Devnet, or independently audited. Do not use real funds.
+> **Prototype status:** The frontend source includes a Devnet wallet-connection dashboard and a browser-only recovery-flow simulation. The Render blueprint configures frontend and API services but does not prove that a live deployment is available. The Anchor program source contains the first on-chain milestone: wallet/vault initialization, guardian policy management, recovery requests, threshold approvals, owner cancellation, timelock enforcement, expiry and SOL withdrawals. The program has not been verified as SBF-built or deployed to Devnet, and it has not been independently audited. Do not use real funds.
 
 ## Current implementation
 
 - Phantom and Solflare wallet connection on Solana Devnet
 - Live Devnet SOL balance lookup and airdrop request
+- Read-only balance card for the designated public Devnet test address, separate from the connected wallet
 - Recovery and guardian experience prototype
 - Anchor program source for the first smart-wallet/recovery flow
 - Explicit simulation labels to distinguish UI state from on-chain state
@@ -40,7 +41,7 @@ anchor build
 anchor test
 ```
 
-The program ID in `Anchor.toml` and `programs/rekey/src/lib.rs` is a public placeholder. Generate a deployment keypair in your own secure environment and run `anchor keys sync` before deploying. Never commit the deployment keypair or wallet secret.
+The configured program ID is `CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS` across Anchor, program source, server defaults and Render config. A read-only Devnet lookup found no account at this address, so it is configured but not deployed. Deployment requires explicit owner approval and a secure, human-managed deployer; do not generate or commit a deployer keypair from this repository.
 
 ## Network
 

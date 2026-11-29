@@ -19,9 +19,9 @@ The Rust unit tests cover valid and invalid policy configuration plus recovery t
 
 ## Client transaction simulation
 
-`src/security/transactionSimulation.ts` is an isolated advisory wrapper. It rejects unsigned transactions before RPC, sets `sigVerify: true`, requests confirmed simulation with inner instructions, records the observed slot, and bounds returned log text. An RPC execution error is marked deterministic; log presence and the inner-instruction count are heuristic context only. The wrapper does not classify an instruction as malicious, request post-simulation account data, sign, or submit a transaction. It is not integrated into the UI while the shared transaction-review contract remains pending.
+`src/security/transactionSimulation.ts` is an advisory wrapper used by `RecoverySurface` after the user chooses the explicit “Sign & verify” action. It rejects unsigned transactions before RPC, sets `sigVerify: true`, requests confirmed simulation with inner instructions, records the observed slot, and bounds returned log text. An RPC execution error is marked deterministic; log presence and the inner-instruction count are heuristic context only. The wrapper does not classify an instruction as malicious or request post-simulation account data. A successful signed simulation only enables a separate “Submit signed transaction” action. The configured Devnet program currently has no account, so this UI path is not evidence of a completed on-chain recovery.
 
-Any future UI caller must obtain explicit user approval for wallet signing separately, show the full transaction summary, and present simulation output as slot-scoped advisory evidence—not a safety guarantee. On-chain logs and account data remain untrusted input.
+Any UI caller must obtain explicit user approval for wallet signing separately, show the full transaction summary, and present simulation output as slot-scoped advisory evidence—not a safety guarantee. On-chain logs and account data remain untrusted input.
 
 ## Remaining security work
 
@@ -36,7 +36,7 @@ Any future UI caller must obtain explicit user approval for wallet signing separ
 
 ## Dependency audit note
 
-The latest `npm install --no-package-lock --ignore-scripts` reported 15 moderate advisories among 566 packages; it did not report high or critical findings in its summary. The earlier npm audit recorded in the shared project review also found no available fix for the moderate transitive advisory chain, including `stream-json` and `uuid`, reached through Solana wallet packages. No `package-lock.json` was generated in this worktree, so reproduce advisory details after the integration owner publishes the lockfile. Reassess the wallet SDK stack before production use.
+An earlier lockfile-less `npm install --no-package-lock --ignore-scripts` reported 15 moderate advisories among 566 packages; this is stale evidence, not a current audit result. The current worktree contains a tracked `package-lock.json` and `npm ci` succeeded; no fresh `npm audit` was run during this change. Re-audit the root and server lockfiles before production, then reassess the wallet SDK stack.
 
 ## Threats and controls
 
@@ -66,4 +66,4 @@ A WebAuthn response is not valid merely because the browser says authentication 
 - Program upgrade authority reviewed before mainnet.
 - Independent audit before real funds are supported.
 
-The current UI is a prototype and does not implement the on-chain instructions yet.
+The UI constructs and reviews recovery instructions and separates wallet signing, signed simulation, and submission. The configured program has not been deployed to Devnet; this prototype is not a production-ready recovery system and must not be used with valuable assets.
