@@ -326,9 +326,9 @@ fn execute_recovery_transition(
     );
     require!(now >= request.execute_after, RecoveryError::TimelockActive);
     require!(now <= request.expires_at, RecoveryError::RecoveryExpired);
-    // The owner may have changed through an earlier recovery without a policy
-    // update. Never let a stale request silently restore a previous owner.
-    require!(request.new_owner != wallet.owner, RecoveryError::SameOwner);
+    // Revalidate the proposed owner at execution time as a defense-in-depth
+    // check against stale or malformed request state.
+    validate_proposed_owner(wallet, request.new_owner)?;
     // Keep the monotonic nonce check as defense in depth for legacy or
     // inconsistent state; the active nonce now enforces one live request.
     let expected_next_nonce = request
