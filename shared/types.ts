@@ -34,6 +34,7 @@ export type RecoveryAction =
   | "cancel"
   | "execute"
   | "expire"
+  | "close_recovery_request"
   | "withdraw_sol";
 
 export interface Guardian {
