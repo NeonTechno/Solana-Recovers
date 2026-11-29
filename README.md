@@ -20,7 +20,7 @@ The project combines an Anchor program, a wallet-connected web application, a re
 - [Implementation status](#implementation-status)
 - [Dapp infrastructure workflow](#dapp-infrastructure-workflow)
 - [Quick start](#quick-start)
-- [Solana program development](#solana-program-development)
+- [Rust checks](#rust-checks)
 - [Configuration](#configuration)
 - [Repository map](#repository-map)
 - [Security model and limitations](#security-model-and-limitations)
@@ -90,9 +90,10 @@ flowchart TB
     U[Wallet owner] --> UI[ReKey web application]
     UI <--> W[Phantom / Solflare wallet]
     UI -->|Read requests and unsigned plans| API[Fastify application API]
-    API -->|Read-only RPC| RPC[Solana RPC]
-    MCP[Read-only MCP gateway] --> API
-    AI[AI assistant] -->|Redacted context / advisory response| API
+    API -->|Read-only chain queries| RPC[Solana RPC]
+    MCP[Read-only MCP gateway] -->|Read-only tool queries| RPC
+    API -->|Redacted context| AI[AI provider]
+    AI -->|Advisory response| API
     API -->|Unsigned instruction plan only| UI
     W -->|Explicit user-approved signature and submission| RPC
     RPC <--> P[ReKey Anchor program]
