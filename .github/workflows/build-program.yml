@@ -62,13 +62,16 @@ jobs:
           mkdir -p artifacts
           cargo build-sbf --manifest-path programs/rekey/Cargo.toml
           cp target/deploy/rekey_program.so artifacts/rekey_program.so
-          sha256sum artifacts/rekey_program.so
+          (cd artifacts && sha256sum rekey_program.so > rekey_program.so.sha256)
+          cat artifacts/rekey_program.so.sha256
 
       - name: Upload SBF artifact
         uses: actions/upload-artifact@v4
         with:
           name: rekey-program-sbf
-          path: artifacts/rekey_program.so
+          path: |
+            artifacts/rekey_program.so
+            artifacts/rekey_program.so.sha256
           retention-days: 30
 
   publish-release:
@@ -95,9 +98,9 @@ jobs:
           TITLE="ReKey SBF build ${GITHUB_SHA:0:12}"
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/rekey_program.so --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" artifacts/rekey_program.so artifacts/rekey_program.so.sha256 --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" artifacts/rekey_program.so \
+            gh release create "$TAG" artifacts/rekey_program.so artifacts/rekey_program.so.sha256 \
               --repo "$GITHUB_REPOSITORY" \
               --title "$TITLE" \
               --notes "SBF artifact built from commit $GITHUB_SHA. This release is a build artifact, not a deployment or audit attestation."
