@@ -24,6 +24,7 @@ This page is the human-readable route and tool index. The TypeScript interfaces 
 | GET | `/api/ready` | Readiness gate. Returns ready only when RPC is reachable and the configured ReKey program is deployed. |
 | GET | `/api/metrics` | Bounded in-process metrics snapshot. |
 | GET | `/api/network/status` | Optional public network/service-status intelligence. The result is advisory, not chain state. |
+| POST | `/mcp` | Stateless Streamable HTTP MCP endpoint exposing the same read-only tool registry as local stdio. |
 
 ### Wallet and recovery reads
 
@@ -57,6 +58,7 @@ Supported action names are defined by `RecoveryAction` in `shared/types.ts`:
 - `cancel`
 - `execute`
 - `expire`
+- `close_recovery_request` (terminal requests only; rent is refunded to the current owner)
 - `withdraw_sol`
 
 A successful plan response means the API could prepare a well-formed proposal from the state it read. It does **not** guarantee the transaction will succeed: the program independently checks account constraints, authorization, policy version, nonce, threshold, timelock and expiry when the instruction executes.
@@ -76,10 +78,13 @@ The MCP gateway exposes read-only tools:
 | `rekey_get_rewards` | Read Lifeline reward progress. |
 | `rekey_get_wallet_health` | Read wallet health context. |
 | `rekey_preflight_action` | Validate an action and return an unsigned advisory plan. |
+| `rekey_propose_transaction` | Explicitly propose an unsigned transaction for wallet review; never signs or submits. |
 | `rekey_get_service_readiness` | Check RPC reachability and actual program deployment readiness. |
 | `rekey_get_network_status` | Read optional advisory network-status intelligence. |
 
-The MCP gateway does not sign, submit, mutate wallet state, or authorize recovery. Tool results are data, not authority. Agents must not interpret an unsigned plan or advisory result as an executed action.
+The MCP gateway is available locally over stdio (`npm run mcp`) and remotely over stateless Streamable HTTP at `POST /mcp`. Each HTTP POST receives an isolated server/transport pair; GET and DELETE return 405 because this deployment does not keep stateful MCP sessions or server-sent notification streams.
+
+The gateway exposes twelve read-only tools. It does not sign, submit, mutate wallet state, or authorize recovery. Tool results are data, not authority. Agents must not interpret an unsigned plan or advisory result as an executed action.
 
 ## Error envelope
 

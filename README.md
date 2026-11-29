@@ -10,7 +10,7 @@
 The project combines an Anchor program, a wallet-connected web application, a read-only application API, and a read-only Model Context Protocol (MCP) gateway. The intended trust boundary is simple: **the program enforces recovery rules; the user's wallet controls signatures; off-chain services provide context, never custody or authority.**
 
 > [!WARNING]
-> **Experimental / Devnet-targeted. Do not use real funds.** The Anchor program source contains the first recovery milestone, and CI currently checks its Rust formatting, native compilation, and unit tests. The program has **not** been verified as an SBF build, deployed to Devnet, or independently audited. The program ID in `Anchor.toml` and `programs/rekey/src/lib.rs` is a placeholder until a deployment keypair is generated and the deployment is verified. A passing CI run is not a deployment or security-audit claim.
+> **Experimental / Devnet-targeted. Do not use real funds.** The Anchor program source contains the first recovery milestone. The repository now includes a Linux SBF build workflow, but an SBF artifact is not a deployment. The configured program ID is `CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS`; the matching deployment keypair is intentionally not stored in this repository. The program has **not** been verified as deployed to Devnet or independently audited. A passing CI run is not a deployment or security-audit claim.
 
 ## Contents
 
@@ -124,15 +124,15 @@ Status below describes repository evidence, not a claim that a production servic
 | Web application | React 18 + Vite; Phantom/Solflare wallet adapters; Devnet balance and wallet experience. |
 | Recovery UI | API-backed recovery request and transaction-review surfaces exist. The overview also contains a clearly labelled browser-only demo. |
 | Application API | Fastify service reads Solana state and returns unsigned recovery plans. |
-| MCP | Read-only tools for wallet, recovery, health, activity and resilience context. |
+| MCP | Twelve read-only tools over local stdio and hosted stateless Streamable HTTP at `POST /mcp`, including an explicit unsigned transaction-proposal tool. |
 | AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
-| Anchor program | First milestone instructions and native Rust unit tests are present in source. |
-| SBF build | Not yet verified by the current CI workflow. |
+| Anchor program | Nine instructions cover wallet initialization, policy updates, guardian recovery, SOL withdrawal and terminal-request rent reclamation; native Rust tests cover the core state transitions. |
+| SBF build | A dedicated GitHub Actions workflow builds the program on Linux and publishes a commit-pinned artifact from `main`; it does not deploy the program. |
 | Local-validator integration | Not yet covered by the current CI workflow; account-constraint and SVM integration tests remain required. |
-| Devnet deployment | Not verified; configured program ID is a placeholder. |
+| Devnet deployment | Not verified; the configured program ID has no confirmed executable program account on Devnet. The matching program keypair and funded deploy authority must remain owner-controlled. |
 | Independent audit | Not completed. |
 
-The SOL vault is the only asset-vault path in the current program. SPL Token / Token-2022 support and WebAuthn passkey verification are future work. Guardian approvals in the current program use normal Solana transaction signatures.
+The program supports SOL vaults and terminal recovery-request closure with rent returned to the current owner. SPL Token / Token-2022 support and WebAuthn passkey verification are future work. Guardian approvals in the current program use normal Solana transaction signatures.
 
 ## Dapp infrastructure workflow
 
@@ -147,23 +147,25 @@ The intended delivery path separates local development, deterministic CI, chain 
 
 ### 2. Continuous integration
 
-The current GitHub Actions workflow runs three jobs:
+The main GitHub Actions CI workflow runs three jobs:
 
 | Job | Current checks |
 | --- | --- |
-| Frontend | Node.js 22 setup, dependency installation, high-severity npm audit gate, TypeScript/Vite production build. |
+| Frontend | Node.js 22, lockfile-enforced `npm ci`, high-severity npm audit, TypeScript/Vite production build, and root frontend/API-client tests. |
 | API / MCP / AI | Conditional server-package detection, `npm ci`, high-severity audit gate, TypeScript typecheck and server tests. |
 | Anchor Rust | `cargo fmt --all -- --check`, native `cargo check`, and native Rust unit tests. |
 
-**Known CI gaps:** the root frontend `npm test` suite is not currently invoked by the workflow; the root install step uses `npm install` rather than the lockfile-enforcing `npm ci`; and the Rust job does not run `anchor build`, SVM/local-validator integration tests, fuzzing, or a Devnet smoke test. These should be added before treating CI as a release gate.
+A separate `Build Solana Program` workflow runs the SBF build on Linux. On pushes to `main`, it publishes a commit-pinned release artifact. Pull-request builds receive read-only repository permissions; the release-publishing job runs only for pushes to `main`.
+
+**Remaining CI gaps:** the repository still needs SVM/local-validator integration tests, fuzzing/property tests, and a Devnet smoke test. The SBF build artifact is not proof of deployment or an independent security audit.
 
 ### 3. Program build and local integration
 
 Before any deployment:
 
-1. Pin and verify compatible Rust, Solana CLI/SBF toolchain, and Anchor CLI versions.
+1. Pin and verify compatible Rust and Solana CLI/SBF toolchain versions.
 2. Run formatting, native checks and unit tests.
-3. Run `anchor build` with the supported SBF toolchain.
+3. Run the Linux SBF build workflow and retain the commit-pinned artifact and SHA-256 digest.
 4. Add and run local-validator tests for account constraints, every instruction success/failure path, authorization, nonce and policy-version binding, timelock boundaries, expiry, cancellation and vault accounting.
 5. Inspect the generated IDL and program binary; verify the program ID and PDA derivations against the source.
 
@@ -173,23 +175,27 @@ The current `Anchor.toml` test script invokes native Cargo tests. It should not 
 
 Devnet deployment is a deliberate, human-authorized release step — not an automatic side effect of CI.
 
-1. Generate and protect a dedicated deployment keypair in a secure environment.
-2. Synchronize the program ID across the generated keypair, `Anchor.toml`, and `declare_id!`.
-3. Build the SBF artifact with `anchor build`.
-4. Deploy explicitly to Devnet only after the local integration gates pass.
+1. Recover the existing program-ID keypair matching `CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS`, or explicitly decide to replace the program ID before first deployment.
+2. Keep the program keypair and funded deployment authority in an owner-controlled secure environment; never paste or commit either private key.
+3. Build and verify the SBF artifact with the Linux workflow.
+4. Deploy explicitly to Devnet only after the local integration gates pass and the owner authorizes the transaction.
 5. Verify the deployed program with Solana CLI and the Devnet Explorer.
 6. Record the verified program ID, deployment transaction/signature, artifact hash, toolchain versions and release commit.
 7. Run a Devnet smoke test using test assets and a dedicated test wallet.
 8. Update application/API configuration only after the deployed program has been independently verified.
 
+The owner-controlled deployment procedure is documented in [the Devnet deployment runbook](docs/DEVNET_DEPLOYMENT.md). It downloads the commit-pinned SBF release, verifies its SHA-256 checksum, checks the program-ID keypair, and requires an explicit `DEPLOY DEVNET` confirmation before submitting a transaction.
+
 Never commit deployment keypairs, wallet secrets, seed phrases or provider API keys.
 
 ### 5. Application infrastructure
 
-The repository includes a Render Blueprint in `render.yaml` describing two services:
+The repository includes a Render Blueprint in `render.yaml` describing the two canonical production services:
 
-- A Node.js API service with `/api/health` as its health check.
-- A static frontend configured with `VITE_API_BASE_URL` pointing to the API service.
+- `rekey-api-production`: Node.js API with `/api/health` as its health check.
+- `rekey-final-app`: static frontend configured with `VITE_API_BASE_URL` pointing to the API.
+
+Legacy preview/alias services are managed separately during the migration and are not additional Blueprint-managed production services.
 
 The frontend origin and API `REKEY_CORS_ORIGINS` allowlist must match. Configure secrets through the hosting provider's secret/environment interface, not in the repository. The presence of a Blueprint is deployment configuration; it is not evidence that the services are currently deployed or healthy.
 
@@ -250,11 +256,19 @@ The API defaults to Devnet and port `8787`. Configure it with environment variab
 
 ### MCP gateway
 
-With server dependencies installed, run the stdio gateway from the repository root:
+With server dependencies installed, run the local stdio gateway from the repository root:
 
 ```bash
 node --experimental-strip-types server/mcp/index.ts
 ```
+
+For remote MCP clients that support Streamable HTTP, use:
+
+```text
+https://rekey-api-production.onrender.com/mcp
+```
+
+The hosted endpoint is stateless and exposes twelve read-only tools. `rekey_propose_transaction` returns an unsigned instruction plan for wallet review; it never signs or submits. Browser-based MCP Inspector sessions from `localhost:6274` are included in the API CORS allowlist. Readiness correctly remains false until the Anchor program is actually deployed to Devnet.
 
 ### Rust checks
 
@@ -264,11 +278,7 @@ cargo check --manifest-path programs/rekey/Cargo.toml
 cargo test --manifest-path programs/rekey/Cargo.toml
 ```
 
-For an SBF build, use the compatible Solana/Anchor toolchain:
-
-```bash
-anchor build
-```
+For a reproducible SBF build, use the repository's **Build Solana Program** GitHub Actions workflow. It runs `cargo build-sbf` on Linux and publishes a commit-pinned release asset from `main`. The workflow does not deploy to a cluster.
 
 Do not run a Devnet deployment until the release gates above are satisfied and the owner explicitly authorizes it.
 
@@ -348,6 +358,9 @@ Keep pull requests focused and explain the security implications of protocol cha
 | [Resilience testing](docs/RESILIENCE_TESTING.md) | Failure injection and expected degraded behavior. |
 | [DevOps environment](docs/devops-environment.md) | Historical toolchain/deployment readiness snapshot; re-verify versions before use. |
 | [Dev3pack resource review](docs/hackathon-resources.md) | Solana resources and hackathon integration decisions. |
+| [Recovery diagrams](docs/diagrams/RECOVERY_LIFECYCLE.md) | Repository-only lifecycle and guardian approval diagrams. |
+| [Devnet deployment](docs/DEVNET_DEPLOYMENT.md) | Owner-controlled, checksum-verified Devnet deployment procedure. |
+| [API and MCP contract](docs/api-contracts.md) | HTTP routes, Streamable HTTP transport, and read-only MCP tools. |
 | [Vibe reliability report](docs/vibe-reliability-report.md) | Backend reliability, MCP, AI, event decoding and rewards changes. |
 | [Security review](docs/security-review.html) | Prototype security/readiness review artifact. |
 

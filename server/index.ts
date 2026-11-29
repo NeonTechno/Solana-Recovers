@@ -8,6 +8,7 @@
 
 import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Connection } from "@solana/web3.js";
 import type { ApiErrorBody, RecoveryAction } from "../shared/types.ts";
 import { API_VERSION, assertMainnetBlocked, loadConfig, type ServerConfig } from "./config.ts";
@@ -17,6 +18,7 @@ import { getNetworkIntel } from "./services/networkIntel.ts";
 import { callProvider, toReply, type AiIntent } from "./ai/assistant.ts";
 import { createLogger, describeError } from "./observability/logger.ts";
 import { incrementCounter, observeLatency, snapshotMetrics } from "./observability/metrics.ts";
+import { createMcpServer } from "./mcp/index.ts";
 
 export interface BuildOptions {
   config?: ServerConfig;
@@ -76,6 +78,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   const rateLimits: Array<{ path: string | null; max: number; windowMs: number }> = [
     { path: "/api/ai/assist", max: config.rateLimitAiPerMinute, windowMs: 60_000 },
     { path: "/api/recovery/plan", max: config.rateLimitPlanPerMinute, windowMs: 60_000 },
+    { path: "/mcp", max: Math.min(config.rateLimitPerMinute, 60), windowMs: 60_000 },
     { path: null, max: config.rateLimitPerMinute, windowMs: 60_000 },
   ];
   const rateBuckets = new Map<string, { windowStart: number; count: number }>();
@@ -195,6 +198,69 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     };
     return reply.status(404).send(body);
   });
+
+  // --------------------------------------------------------------- MCP HTTP
+  // Streamable HTTP is stateless: each POST gets an isolated server/transport
+  // pair, so concurrent clients cannot collide on JSON-RPC request IDs. The
+  // same read-only tool registry is shared with the local stdio transport.
+  app.post("/mcp", async (request, reply) => {
+    const { server: mcpServer } = createMcpServer({ config, connection });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      void transport.close().catch(() => undefined);
+      void mcpServer.close().catch(() => undefined);
+    };
+
+    reply.hijack();
+    reply.raw.once("close", close);
+    try {
+      await mcpServer.connect(transport);
+      await transport.handleRequest(request.raw, reply.raw, request.body);
+    } catch (error) {
+      logger.error("MCP HTTP transport failed", {
+        requestId: request.id,
+        operation: "POST /mcp",
+        errorCode: describeError(error).errorCode,
+      });
+      if (!reply.raw.headersSent) {
+        reply.raw.statusCode = 500;
+        reply.raw.setHeader("Content-Type", "application/json");
+        reply.raw.end(JSON.stringify({
+          jsonrpc: "2.0",
+          error: { code: -32603, message: "The MCP request could not be processed." },
+          id: null,
+        }));
+      }
+      close();
+    }
+  });
+
+  app.get("/mcp", async (_request, reply) => {
+    return reply
+      .header("Allow", "POST, OPTIONS")
+      .status(405)
+      .send({
+        jsonrpc: "2.0",
+        error: { code: -32000, message: "GET streaming is not available in stateless mode." },
+        id: null,
+      });
+  });
+
+  app.delete("/mcp", async (_request, reply) => {
+    return reply
+      .header("Allow", "POST, OPTIONS")
+      .status(405)
+      .send({
+        jsonrpc: "2.0",
+        error: { code: -32000, message: "Session termination is not available in stateless mode." },
+        id: null,
+      });
+  });
+
+  app.options("/mcp", async (_request, reply) => reply.status(204).send());
 
   // ---------------------------------------------------------------- health
   // V-2: health checks are CACHED. The previous handler called the RPC and,
@@ -509,6 +575,7 @@ function normalizeAction(value: unknown): RecoveryAction {
     value === "cancel" ||
     value === "execute" ||
     value === "expire" ||
+    value === "close_recovery_request" ||
     value === "withdraw_sol"
   ) {
     return value;

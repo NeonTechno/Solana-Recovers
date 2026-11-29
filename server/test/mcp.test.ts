@@ -64,7 +64,7 @@ function parse(result: { content: Array<{ text: string }> }): unknown {
   return JSON.parse(result.content[0].text);
 }
 
-test("the gateway advertises exactly the eleven documented tools", () => {
+test("the gateway advertises exactly the twelve documented tools", () => {
   const names = TOOLS.map((t) => t.name).sort();
   assert.deepEqual(names, [
     "rekey_get_activity",
@@ -78,6 +78,7 @@ test("the gateway advertises exactly the eleven documented tools", () => {
     "rekey_get_wallet_health",
     "rekey_list_guardians",
     "rekey_preflight_action",
+    "rekey_propose_transaction",
   ]);
   for (const tool of TOOLS) {
     assert.ok(tool.description.length > 0, `${tool.name} needs a description`);
@@ -195,12 +196,19 @@ test("rekey_get_recovery_request returns a request or a stable error code", asyn
   assert.equal(errorBody.error.code, "request_not_found");
 });
 
-test("rekey_get_health reports cluster and RPC reachability", async () => {
+test("rekey_get_health reports RPC liveness separately from program deployment", async () => {
   const { mcp } = makeServer();
   const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_get_health", {});
-  const body = parse(result) as { cluster: string; rpcReachable: boolean };
+  const body = parse(result) as {
+    ok: boolean;
+    cluster: string;
+    rpcReachable: boolean;
+    programDeployed: boolean;
+  };
   assert.equal(body.cluster, "devnet");
   assert.equal(body.rpcReachable, true);
+  assert.equal(body.programDeployed, false);
+  assert.equal(body.ok, true);
 });
 
 test("rekey_get_resilience_score returns a bounded score", async () => {
@@ -303,11 +311,49 @@ test("rekey_preflight_action returns an advisoryOnly plan and signs nothing", as
   assert.equal(body.requiresSignatureFrom, GUARDIAN_A.toBase58());
 });
 
+test("rekey_propose_transaction returns an unsigned advisory proposal", async () => {
+  const { mcp, state } = makeServer();
+  const { walletConfig } = installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A, GUARDIAN_B, GUARDIAN_C],
+    threshold: 2,
+    delaySeconds: 3600,
+    nextNonce: 1,
+  });
+  installRequest(state, walletConfig, { nonce: 0, status: "Pending" });
+
+  const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_propose_transaction", {
+    address: OWNER.toBase58(),
+    action: "approve",
+    nonce: 0,
+    actor: GUARDIAN_A.toBase58(),
+  });
+  if (result.isError) assert.fail(result.content[0].text);
+  const body = parse(result) as {
+    advisoryOnly: boolean;
+    requiresSignatureFrom: string;
+    mode: string;
+    accounts: { recoveryRequest: string };
+    args: { nonce: number };
+  };
+  assert.equal(body.advisoryOnly, true);
+  assert.equal(body.mode, "live");
+  assert.equal(body.requiresSignatureFrom, GUARDIAN_A.toBase58());
+  assert.ok(body.accounts.recoveryRequest);
+  assert.equal(body.args.nonce, 0);
+});
+
 test("rekey_get_service_readiness reports program deployment state", async () => {
   const { mcp } = makeServer();
   const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_get_service_readiness", {});
-  const body = parse(result) as { rpcReachable: boolean; programDeployed: boolean; cluster: string };
+  const body = parse(result) as {
+    ok: boolean;
+    rpcReachable: boolean;
+    programDeployed: boolean;
+    cluster: string;
+  };
   assert.equal(body.rpcReachable, true);
-  assert.equal(typeof body.programDeployed, "boolean");
+  assert.equal(body.programDeployed, false);
+  assert.equal(body.ok, false);
   assert.equal(body.cluster, "devnet");
 });

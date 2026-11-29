@@ -21,6 +21,7 @@ The initial Anchor program implements:
 - `execute_recovery`: permissionless execution after threshold and timelock; changes current owner.
 - `cancel_recovery`: current owner cancels before the timelock elapses.
 - `expire_recovery`: anyone can mark an overdue request expired.
+- `close_recovery_request`: current owner closes a cancelled, executed, or expired request and receives its rent refund. Pending and approved requests cannot be closed.
 - `withdraw_sol`: current owner withdraws SOL from the program-controlled vault.
 
 ## Recovery state machine

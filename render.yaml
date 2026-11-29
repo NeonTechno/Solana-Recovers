@@ -1,15 +1,11 @@
-# Render blueprint for ReKey.
-#
-# V-3: the previous blueprint deployed ONLY the static frontend and left the
-# API undeployed, so the frontend's hardcoded http://localhost:8787 could never
-# work in production. The blueprint now deploys BOTH services and wires the
-# frontend's VITE_API_BASE_URL to the backend's own URL so the two deployment
-# settings cannot drift apart. Development defaults (localhost:8787) are
-# unchanged for local work.
+# Canonical ReKey Render blueprint.
+# The flagship app and API are the only services represented here.
+# Legacy preview/alias services are kept operational separately during the
+# migration; they are not additional Blueprint-managed production services.
 
 services:
   - type: web
-    name: solana-recovers-api
+    name: rekey-api-production
     runtime: node
     repo: https://github.com/NeonTechno/Solana-Recovers
     branch: main
@@ -22,18 +18,17 @@ services:
         value: devnet
       - key: REKEY_PROGRAM_ID
         value: CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS
-      # Must match the static site's public origin. Keep these in agreement.
       - key: REKEY_CORS_ORIGINS
-        value: https://solana-recovers.onrender.com
+        value: https://rekey-final-app.onrender.com,https://rekey-final-ui.onrender.com,https://solana-recovers-ui-preview.onrender.com,https://solana-recovers.onrender.com,http://localhost:6274,http://127.0.0.1:6274
 
-  - type: static
-    name: solana-recovers
+  - type: web
+    name: rekey-final-app
+    runtime: static
     repo: https://github.com/NeonTechno/Solana-Recovers
     branch: main
     buildCommand: npm ci --include=dev && npm run build
-    staticPublishPath: ./dist
+    staticPublishPath: dist
     autoDeploy: true
     envVars:
-      # The API service above. Update BOTH if you rename a service.
       - key: VITE_API_BASE_URL
-        value: https://solana-recovers-api.onrender.com
+        value: https://rekey-api-production.onrender.com
