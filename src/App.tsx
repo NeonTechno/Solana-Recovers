@@ -14,7 +14,7 @@ import type { ApiHealth } from "./api/types";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
 import { AsciiField } from "./AsciiField";
 import { CursorHalo } from "./CursorHalo";
-import { ReKeyIllustration } from "./components/ReKeyIllustration";
+import { AsciiGlyph, AsciiHero } from "./ascii/AsciiArt";
 
 type Tab = "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards";
 type NoticeKind = "info" | "success" | "error";
@@ -291,13 +291,8 @@ function App() {
                 </div>
                 <div className="rk-dashboard-proof"><span><i /> NON-CUSTODIAL BY DESIGN</span><span>✳ DEVNET PREVIEW</span></div>
               </div>
-              <div className="rk-dashboard-hero-art" aria-label="ReKey guardian and resilience illustrations">
-                <span className="rk-art-orbit rk-art-orbit-one" />
-                <span className="rk-art-orbit rk-art-orbit-two" />
-                <div className="rk-art-sticker rk-art-sticker-top">YOUR PEOPLE. YOUR RULES.</div>
-                <ReKeyIllustration name="resilience" className="rk-hero-resilience" label="ReKey resilience mascot illustration" />
-                <ReKeyIllustration name="guardians" className="rk-hero-guardians" label="ReKey guardian illustration" />
-                <span className="rk-art-spark rk-art-spark-one">✦</span><span className="rk-art-spark rk-art-spark-two">✧</span>
+              <div className="rk-dashboard-hero-art" aria-label="ReKey recovery state machine diagram">
+                <AsciiHero className="hero-state-machine" label="ASCII diagram of the recovery state machine: owner registers a policy, guardians approve, a timelock runs, then execution or cancellation" />
               </div>
             </section>
             <section className="quest-deck" aria-labelledby="quest-deck-title">
@@ -311,25 +306,25 @@ function App() {
               </div>
               <div className="quest-grid">
                 <button className="quest-card quest-card-guardians" type="button" onClick={() => selectTab("guardians")}>
-                  <span className="quest-card-art"><ReKeyIllustration name="guardians" /></span>
+                  <span className="quest-card-art"><AsciiGlyph kind="circle" /></span>
                   <span className="quest-card-meta"><span>MISSION 01</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Build your circle</strong>
                   <small>Explore guardian roles and the 2-of-3 approval model.</small>
                 </button>
                 <button className="quest-card quest-card-recovery" type="button" onClick={() => selectTab("recovery")}>
-                  <span className="quest-card-art"><ReKeyIllustration name="recovery" /></span>
+                  <span className="quest-card-art"><AsciiGlyph kind="flow" /></span>
                   <span className="quest-card-meta"><span>MISSION 02</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Run a recovery drill</strong>
                   <small>Try the clearly marked sandbox before any real recovery action.</small>
                 </button>
                 <button className="quest-card quest-card-rewards" type="button" onClick={() => selectTab("rewards")}>
-                  <span className="quest-card-art"><ReKeyIllustration name="rewards" /></span>
+                  <span className="quest-card-art"><AsciiGlyph kind="score" /></span>
                   <span className="quest-card-meta"><span>MISSION 03</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Check your resilience</strong>
                   <small>Inspect the deterministic score and available milestones.</small>
                 </button>
                 <button className="quest-card quest-card-activity" type="button" onClick={() => selectTab("activity")}>
-                  <span className="quest-card-art"><ReKeyIllustration name="activity" /></span>
+                  <span className="quest-card-art"><AsciiGlyph kind="signal" /></span>
                   <span className="quest-card-meta"><span>MISSION 04</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Read the signals</strong>
                   <small>Review wallet activity and recovery events from the API.</small>
@@ -344,7 +339,7 @@ function App() {
                 {connected && <button className="copy-address" type="button" onClick={copyAddress} aria-label={copied ? "Wallet address copied" : "Copy wallet address"} aria-live="polite"><Copy size={13}/>{copied ? "Copied" : "Copy address"}</button>}
               </div>
               <div className="stat-card">
-                <div className="stat-top"><span>DEVNET BALANCE</span><div className="stat-icon purple"><Zap size={17}/></div></div>
+                <div className="stat-top"><span>DEVNET BALANCE</span><div className="stat-icon lime"><Zap size={17}/></div></div>
                 <div className="stat-value token-amount" aria-busy={balanceLoading}><span aria-live="polite" aria-label={balanceLoading ? "Loading Devnet SOL balance" : formattedBalance.ariaLabel} title={formattedBalance.approximate ? "Approximate display; no SOL/USD price is available." : undefined}>{balanceLoading ? "…" : formattedBalance.display}</span> <small>SOL</small></div>
                 <div className="stat-foot">{connected ? "Live balance · Solana Devnet" : "Connect a wallet to view balance"}</div>
                 <button className="text-action" type="button" onClick={() => void refreshBalance()} disabled={!connected || balanceLoading} aria-busy={balanceLoading}><RefreshCw size={13}/> Refresh</button>
@@ -374,7 +369,7 @@ function App() {
 
               <div className="panel wallet-panel">
                 <div className="panel-heading"><div><span className="section-kicker">ACCOUNT</span><h2>Wallet connection</h2></div><span className="panel-icon"><KeyRound size={18}/></span></div>
-                <div className="wallet-illustration"><div className="wallet-orbit orbit-one"/><div className="wallet-orbit orbit-two"/><div className="wallet-illustration-icon"><Wallet size={29}/></div><div className="orbit-node node-one"/><div className="orbit-node node-two"/></div>
+                <div className="wallet-illustration"><div className="wallet-illustration-icon"><Wallet size={29}/></div></div>
                 <div className="wallet-details">
                   <div><span>Network</span><strong>Solana Devnet</strong></div>
                   <div><span>Address</span><strong>{connected && publicKey ? shortKey(publicKey.toBase58()) : "—"}</strong></div>
@@ -390,7 +385,7 @@ function App() {
                 <div className="panel-heading"><div><span className="section-kicker">HYBRID SECURITY</span><h2>Three layers of protection</h2></div><BadgeCheck size={19} className="muted-icon"/></div>
                 <div className="feature-list">
                   <div className="feature-row"><div className="feature-icon teal"><Fingerprint size={18}/></div><div><strong>Passkey authentication</strong><p>Device-bound authentication without exposing private keys.</p></div><span className="feature-status">PLANNED</span></div>
-                  <div className="feature-row"><div className="feature-icon violet"><Users size={18}/></div><div><strong>Trusted guardians</strong><p>Independent approvals with a configurable threshold.</p></div><span className="feature-status">PLANNED</span></div>
+                  <div className="feature-row"><div className="feature-icon sage"><Users size={18}/></div><div><strong>Trusted guardians</strong><p>Independent approvals with a configurable threshold.</p></div><span className="feature-status">PLANNED</span></div>
                   <div className="feature-row"><div className="feature-icon blue"><ShieldCheck size={18}/></div><div><strong>On-chain enforcement</strong><p>Program-controlled authority, timelocks and cancellation.</p></div><span className="feature-status">PLANNED</span></div>
                 </div>
               </div>
