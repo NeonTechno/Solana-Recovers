@@ -579,7 +579,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     "/api/wallet/:address/risk",
     async (request, reply) => {
       const rawLimit = request.query.limit;
-      if (rawLimit !== undefined && !/^\\d+$/.test(rawLimit)) {
+      if (rawLimit !== undefined && !/^\d+$/.test(rawLimit)) {
         throw new RekeyError("invalid_argument", "limit must be a positive integer.", 400);
       }
       const limit = rawLimit === undefined ? 40 : Number(rawLimit);
