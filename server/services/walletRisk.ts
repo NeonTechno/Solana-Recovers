@@ -24,6 +24,8 @@ export interface WalletRiskReport {
   scannedAt: number;
   scannedTransactions: number;
   signaturesChecked: number;
+  unparsedTransactions: number;
+  complete: boolean;
   riskLevel: "high" | "medium" | "low" | "no_obvious_signals";
   findings: WalletRiskFinding[];
   unknownPrograms: string[];
@@ -234,19 +236,24 @@ export async function scanWalletHistory(
     });
   }
 
+  const scannedTransactions = transactions.filter(transaction => Boolean(transaction?.meta)).length;
+  const unparsedTransactions = Math.max(0, signatureList.length - scannedTransactions);
+  const complete = unparsedTransactions === 0;
   const riskLevel = findings.some(item => item.severity === "high") ? "high"
     : findings.some(item => item.severity === "medium") ? "medium"
       : findings.length ? "low" : "no_obvious_signals";
   const report: WalletRiskReport = {
     address,
     scannedAt: now,
-    scannedTransactions: transactions.filter(Boolean).length,
+    scannedTransactions,
     signaturesChecked: signatureList.length,
+    unparsedTransactions,
+    complete,
     riskLevel,
     findings,
     unknownPrograms: programIds,
     externalIntel,
-    note: "Heuristic scan only. No finding proves a wallet is compromised, and no findings do not prove it is safe. ReKey does not sign or submit transactions during this scan.",
+    note: "Heuristic scan only. No finding proves a wallet is compromised, and no findings do not prove it is safe. A partial scan is not conclusive. ReKey does not sign or submit transactions during this scan.",
   };
   cache.set(cacheKey, { at: now, report });
   if (cache.size > 100) {
