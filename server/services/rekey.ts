@@ -1048,6 +1048,8 @@ const EVENT_NAMES = [
   "GuardianApproved",
   "RecoveryCancelled",
   "RecoveryExecuted",
+  "RecoveryExpired",
+  "RecoveryRequestClosed",
   "SolWithdrawn",
 ] as const;
 
@@ -1058,6 +1060,8 @@ const EVENT_TYPES: Record<string, ActivityEvent["type"]> = {
   GuardianApproved: "guardian_approved",
   RecoveryCancelled: "recovery_cancelled",
   RecoveryExecuted: "recovery_executed",
+  RecoveryExpired: "recovery_expired",
+  RecoveryRequestClosed: "recovery_request_closed",
   SolWithdrawn: "sol_withdrawn",
 };
 
@@ -1084,6 +1088,10 @@ function describeEvent(name: string, base64: string): string {
       return "Recovery request cancelled by the owner";
     case "RecoveryExecuted":
       return "Recovery executed — wallet owner changed";
+    case "RecoveryExpired":
+      return "Recovery request expired";
+    case "RecoveryRequestClosed":
+      return "Terminal recovery request closed and rent reclaimed";
     case "SolWithdrawn":
       return "SOL withdrawn from the vault";
     default:
