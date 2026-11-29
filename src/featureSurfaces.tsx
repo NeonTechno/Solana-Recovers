@@ -247,7 +247,8 @@ function WalletRiskScanner({ address }: { address: string }) {
     finally { setLoading(false); }
   };
 
-  const riskLabel = report?.riskLevel === "high" ? "High-priority signals"
+  const riskLabel = report && !report.complete ? "Partial scan — incomplete data"
+    : report?.riskLevel === "high" ? "High-priority signals"
     : report?.riskLevel === "medium" ? "Review these interactions"
       : report?.riskLevel === "low" ? "Some items need attention"
         : "No obvious signals in this sample";
@@ -265,7 +266,7 @@ function WalletRiskScanner({ address }: { address: string }) {
       {error && <p className="inline-error" role="alert">{error}</p>}
       {report && <>
         <div className={"risk-result risk-" + report.riskLevel}>
-          <div><strong>{riskLabel}</strong><span>{report.scannedTransactions} transactions reviewed · {report.signaturesChecked} signatures checked</span></div>
+          <div><strong>{riskLabel}</strong><span>{report.scannedTransactions} parsed · {report.signaturesChecked} signatures · {report.unparsedTransactions} unavailable</span></div>
           <span className="risk-result-tag">{report.riskLevel.replace(/_/g, " ")}</span>
         </div>
         {report.findings.length > 0 ? <ul className="risk-findings">
