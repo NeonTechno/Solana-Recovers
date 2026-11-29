@@ -340,7 +340,7 @@ Keep pull requests focused and explain the security implications of protocol cha
 
 | Document | Contents |
 | --- | --- |
-| [Architecture](docs/architecture.md) | Program accounts, instructions, state machine and existing-wallet migration boundary. |
+| [Architecture](docs/architecture.md) | Program accounts, instructions, state machine and existing-wallet migration boundary. |\n| [API and MCP contract](docs/api-contracts.md) | HTTP routes, read-only MCP tools, advisory plan semantics and error contract. |
 | [Security model](docs/security-model.md) | Threats, implemented controls, test coverage and deployment gates. |
 | [Transaction lifecycle](docs/TRANSACTION_LIFECYCLE.md) | Recovery transitions, unsigned plans, signing and confirmation semantics. |
 | [Error handling](docs/ERROR_HANDLING.md) | API/MCP error taxonomy, retry policy and safe degradation. |
