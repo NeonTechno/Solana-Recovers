@@ -288,12 +288,13 @@ export async function dispatch(
     }
 
     case "rekey_get_health": {
-      const { rpcReachable } = await service.readiness(config.programId);
+      const { rpcReachable, programDeployed } = await service.readiness(config.programId);
       return {
-        ok: true,
+        ok: rpcReachable,
         cluster: config.cluster,
         programId: config.programId,
         rpcReachable,
+        programDeployed,
         aiConfigured: config.ai.configured,
         version: "1.0.0",
       };
@@ -349,7 +350,7 @@ export async function dispatch(
     case "rekey_get_service_readiness": {
       const { rpcReachable, programDeployed } = await service.readiness(config.programId);
       return {
-        ok: rpcReachable,
+        ok: rpcReachable && programDeployed,
         cluster: config.cluster,
         programId: config.programId,
         rpcReachable,
