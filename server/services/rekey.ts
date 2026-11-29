@@ -140,7 +140,20 @@ export class RekeyService {
       throw new RekeyError("invalid_address", "Not a valid Solana address.", 400);
     }
 
-    const config = await readWalletConfig(this.connection, owner);
+    // RPC failures must never be misread as "wallet does not exist": a read
+    // error is mapped to an explicit 503-class error, while a null account
+    // (a genuine read success) stays wallet_not_found.
+    let config: DecodedWalletConfig | null;
+    try {
+      config = await readWalletConfig(this.connection, owner);
+    } catch (error) {
+      if (error instanceof RekeyError) throw error;
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC is temporarily unavailable. Try again shortly.",
+        503,
+      );
+    }
     if (!config) {
       throw new RekeyError(
         "wallet_not_found",
@@ -151,9 +164,17 @@ export class RekeyService {
 
     const [walletConfigPda] = deriveWalletConfigPdaSync(config.initialOwner);
     const [vaultPda] = deriveVaultPda(walletConfigPda);
-    const vaultBalanceLamports = await this.connection
-      .getBalance(vaultPda, "confirmed")
-      .catch(() => 0);
+    let vaultBalanceLamports: number;
+    try {
+      vaultBalanceLamports = await this.connection.getBalance(vaultPda, "confirmed");
+    } catch {
+      // A balance of 0 on RPC failure would fabricate "unfunded" state.
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC is temporarily unavailable. Try again shortly.",
+        503,
+      );
+    }
 
     const now = Math.floor(Date.now() / 1000);
     const { views: requests, complete } = await this.loadRequests(config, walletConfigPda, now);
@@ -189,9 +210,9 @@ export class RekeyService {
       const nonces: number[] = [];
       for (let nonce = end - 1; nonce >= start; nonce--) nonces.push(nonce);
       const pdas = nonces.map((n) => deriveRecoveryRequestPda(walletConfigPda, n)[0]);
-      const infos = await this.connection
-        .getMultipleAccountsInfo(pdas, "confirmed")
-        .catch(() => []);
+      // No silent swallow: an RPC failure here must not fabricate "no
+      // requests exist". loadWallet maps the throw to rpc_unavailable.
+      const infos = await this.connection.getMultipleAccountsInfo(pdas, "confirmed");
       for (let i = 0; i < nonces.length; i++) {
         const info = infos[i];
         if (!info || !info.owner.equals(PROGRAM_ID)) continue;
@@ -228,7 +249,16 @@ export class RekeyService {
       );
     }
     const [walletConfigPda] = deriveWalletConfigPdaSync(config.initialOwner);
-    const request = await readRecoveryRequest(this.connection, walletConfigPda, nonce);
+    let request;
+    try {
+      request = await readRecoveryRequest(this.connection, walletConfigPda, nonce);
+    } catch {
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC is temporarily unavailable. Try again shortly.",
+        503,
+      );
+    }
     if (!request) {
       throw new RekeyError("request_not_found", "No such recovery request.", 404);
     }
@@ -575,6 +605,17 @@ export class RekeyService {
             409,
           );
         }
+        // Conflicting recovery requests: warn when an ACTIVE request already
+        // exists. The program decides at execution time whether it accepts a
+        // second request; this preflight only surfaces the conflict honestly.
+        const activeRequest = liveBundle.requests.find(
+          (r) => r.status === "Pending" || r.status === "Approved",
+        );
+        if (activeRequest) {
+          warnings.push(
+            `A recovery request (nonce ${activeRequest.nonce}, status ${activeRequest.status}) is already active. Initiating another may conflict with it — the program enforces the actual rule.`,
+          );
+        }
         warnings.push(
           `The request will be bound to policy version ${liveConfig.policyVersion}. Changing the policy invalidates it.`,
         );
@@ -805,12 +846,22 @@ export class RekeyService {
         continue;
       }
     }
-    const histories = await Promise.allSettled(
+    // Partial results are never presented as complete history: a failed
+    // signature fetch rejects the whole activity read (rpc_unavailable)
+    // instead of silently dropping events.
+    const settledHistories = await Promise.allSettled(
       pdas.map((pda) => this.connection.getSignaturesForAddress(pda, { limit: max })),
     );
+    if (settledHistories.some((entry) => entry.status === "rejected")) {
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC is temporarily unavailable. Activity may be incomplete, so nothing is shown rather than a partial history.",
+        503,
+      );
+    }
     const seen = new Set<string>();
     const signatures: string[] = [];
-    for (const settled of histories) {
+    for (const settled of settledHistories) {
       if (settled.status !== "fulfilled") continue;
       for (const entry of settled.value) {
         if (!seen.has(entry.signature)) {
@@ -835,10 +886,21 @@ export class RekeyService {
   }
 
   private async parseTransaction(signature: string): Promise<ActivityEvent | null> {
-    const tx = await this.connection.getTransaction(signature, {
-      maxSupportedTransactionVersion: 0,
-      commitment: "confirmed",
-    }).catch(() => null);
+    let tx;
+    try {
+      tx = await this.connection.getTransaction(signature, {
+        maxSupportedTransactionVersion: 0,
+        commitment: "confirmed",
+      });
+    } catch {
+      // A fetch ERROR is not the same as "transaction not found": fail the
+      // activity read instead of silently dropping the event.
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC is temporarily unavailable. Activity may be incomplete, so nothing is shown rather than a partial history.",
+        503,
+      );
+    }
     if (!tx) return null;
 
     const logs = tx.meta?.logMessages ?? [];

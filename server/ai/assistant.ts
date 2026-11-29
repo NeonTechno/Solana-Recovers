@@ -13,6 +13,8 @@
  */
 
 import type { AiAssistantReply, ResilienceScore } from "../../shared/types.ts";
+import { BreakerOpenError, CircuitBreaker } from "../resilience/circuitBreaker.ts";
+import { delayWithJitter } from "../resilience/retry.ts";
 
 export type AiIntent =
   | "security_review"
@@ -47,7 +49,8 @@ export type AiFailureReason =
   | "rate_limited"
   | "provider_error"
   | "malformed_response"
-  | "schema_invalid";
+  | "schema_invalid"
+  | "circuit_open";
 
 export interface AiOutcome {
   reply: string;
@@ -118,7 +121,17 @@ export function buildPrompt(
 
 /**
  * Calls the provider. Returns an AiOutcome. Never throws.
+ *
+ * A circuit breaker wraps every provider attempt: after repeated consecutive
+ * failures the breaker opens and further calls fail fast into the
+ * deterministic fallback instead of waiting on a dead provider.
  */
+export const providerBreaker = new CircuitBreaker({
+  name: "ai-provider",
+  failureThreshold: 5,
+  resetTimeoutMs: 30_000,
+});
+
 export async function callProvider(
   config: AiConfig,
   intent: AiIntent,
@@ -136,6 +149,52 @@ export async function callProvider(
     };
   }
 
+  if (providerBreaker.snapshot().state === "open") {
+    return {
+      reply: localAssessment(intent, context),
+      degraded: true,
+      contextUsed,
+      reason: "circuit_open",
+    };
+  }
+
+  try {
+    return await providerBreaker.execute(() =>
+      callProviderOnce(config, intent, question, context, contextUsed),
+    );
+  } catch (error) {
+    if (error instanceof BreakerOpenError) {
+      return {
+        reply: localAssessment(intent, context),
+        degraded: true,
+        contextUsed,
+        reason: "circuit_open",
+      };
+    }
+    if (error instanceof ProviderTransientError) {
+      return {
+        reply: localAssessment(intent, context),
+        degraded: true,
+        contextUsed,
+        reason: error.reason,
+      };
+    }
+    return {
+      reply: localAssessment(intent, context),
+      degraded: true,
+      contextUsed,
+      reason: "unreachable",
+    };
+  }
+}
+
+async function callProviderOnce(
+  config: AiConfig,
+  intent: AiIntent,
+  question: string,
+  context: AssistantContext,
+  contextUsed: string[],
+): Promise<AiOutcome> {
   const { system, user } = buildPrompt(intent, question, context);
 
   // Bounded retry: at most AI_MAX_ATTEMPTS requests with a short backoff.
@@ -143,6 +202,7 @@ export async function callProvider(
   // failures and schema problems degrade immediately.
   const AI_MAX_ATTEMPTS = 2;
   const RETRY_BACKOFF_MS = 250;
+  const RETRY_MAX_BACKOFF_MS = 1_000;
 
   for (let attempt = 1; attempt <= AI_MAX_ATTEMPTS; attempt++) {
     const controller = new AbortController();
@@ -176,15 +236,15 @@ export async function callProvider(
       }
       if (response.status === 429 || response.status >= 500) {
         if (attempt < AI_MAX_ATTEMPTS) {
-          await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
+          // Exponential backoff with full jitter — bounded by RETRY_MAX_BACKOFF_MS.
+          await new Promise((resolve) =>
+            setTimeout(resolve, delayWithJitter(attempt, RETRY_BACKOFF_MS, RETRY_MAX_BACKOFF_MS)),
+          );
           continue;
         }
-        return {
-          reply: localAssessment(intent, context),
-          degraded: true,
-          contextUsed,
-          reason: response.status === 429 ? "rate_limited" : "provider_error",
-        };
+        throw new ProviderTransientError(
+          response.status === 429 ? "rate_limited" : "provider_error",
+        );
       }
       if (!response.ok) {
         return {
@@ -224,28 +284,36 @@ export async function callProvider(
         model: config.model,
         contextUsed,
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof ProviderTransientError) throw error;
       if (attempt < AI_MAX_ATTEMPTS) {
-        await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
+        await new Promise((resolve) =>
+          setTimeout(resolve, delayWithJitter(attempt, RETRY_BACKOFF_MS, RETRY_MAX_BACKOFF_MS)),
+        );
         continue;
       }
-      return {
-        reply: localAssessment(intent, context),
-        degraded: true,
-        contextUsed,
-        reason: "unreachable",
-      };
+      throw new ProviderTransientError("unreachable");
     } finally {
       clearTimeout(timer);
     }
   }
 
-  return {
-    reply: localAssessment(intent, context),
-    degraded: true,
-    contextUsed,
-    reason: "unreachable",
-  };
+  throw new ProviderTransientError("unreachable");
+}
+
+/**
+ * Internal: every retry attempt failed on a TRANSIENT condition. Carries the
+ * failure classification so the caller can degrade honestly, and so the
+ * circuit breaker counts the provider as failing.
+ */
+export class ProviderTransientError extends Error {
+  readonly reason: Extract<AiFailureReason, "rate_limited" | "provider_error" | "unreachable">;
+
+  constructor(reason: "rate_limited" | "provider_error" | "unreachable") {
+    super(`AI provider transient failure: ${reason}`);
+    this.name = "ProviderTransientError";
+    this.reason = reason;
+  }
 }
 
 /**
