@@ -73,13 +73,13 @@ test("the gateway advertises exactly the thirteen documented tools", () => {
     "rekey_get_recovery_request",
     "rekey_get_resilience_score",
     "rekey_get_rewards",
-    "rekey_scan_wallet_risk",
     "rekey_get_service_readiness",
     "rekey_get_wallet",
     "rekey_get_wallet_health",
     "rekey_list_guardians",
     "rekey_preflight_action",
     "rekey_propose_transaction",
+    "rekey_scan_wallet_risk",
   ]);
   for (const tool of TOOLS) {
     assert.ok(tool.description.length > 0, `${tool.name} needs a description`);
