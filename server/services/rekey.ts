@@ -17,6 +17,7 @@ import type {
 } from "../../shared/types.ts";
 import {
   PROGRAM_ID,
+  decodeRecoveryRequest,
   decodeWalletConfig,
   eventDiscriminator,
   deriveRecoveryRequestPda,
@@ -221,7 +222,7 @@ export class RekeyService {
     }
   }
 
-  scoreInput(bundle: WalletBundle): ScoreInput {
+  async scoreInput(bundle: WalletBundle): Promise<ScoreInput> {
     const now = Math.floor(Date.now() / 1000);
     const active = bundle.requests.find(
       (r) => r.status === "Pending" || r.status === "Approved",
@@ -238,12 +239,12 @@ export class RekeyService {
     };
   }
 
-  score(bundle: WalletBundle): ResilienceScore {
-    return computeResilienceScore(this.scoreInput(bundle));
+  async score(bundle: WalletBundle): Promise<ResilienceScore> {
+    return computeResilienceScore(await this.scoreInput(bundle));
   }
 
-  rewards(bundle: WalletBundle, streakDays = 0) {
-    return computeLifelineRewards(this.scoreInput(bundle), streakDays);
+  async rewards(bundle: WalletBundle, streakDays = 0) {
+    return computeLifelineRewards(await this.scoreInput(bundle), streakDays);
   }
 
   /**
@@ -813,6 +814,7 @@ export class RekeyService {
     }
     return null;
   }
+}
 
 /** V-4: cached Anchor event discriminators for IDL-style payload matching. */
 const EVENT_DISCRIMINATORS: Array<{ name: string; discriminator: Buffer }> = [];

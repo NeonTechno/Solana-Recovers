@@ -276,6 +276,8 @@ test("a missing required argument returns invalid_argument", async () => {
   assert.equal(result.isError, true);
   const body = parse(result) as { error: { code: string } };
   assert.equal(body.error.code, "invalid_argument");
+});
+
 test("rekey_preflight_action returns an advisoryOnly plan and signs nothing", async () => {
   const { mcp, state } = makeServer();
   const { walletConfig } = installWallet(state, {

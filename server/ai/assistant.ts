@@ -261,9 +261,11 @@ export function safeguardReply(raw: string): string {
   for (const rule of BANNED_CLAIMS) {
     safe = safe.replace(rule.pattern, rule.replacement);
   }
-  safe = safe.slice(0, MAX_REPLY_LENGTH).trim();
   const notice =
     "AI-generated advice — non-authoritative. This assistant can be wrong; only the on-chain ReKey program and your own wallet signatures decide anything.";
+  // The notice is appended AFTER the cap so the final reply never exceeds
+  // MAX_REPLY_LENGTH (previously the cap ignored the appended notice).
+  safe = safe.slice(0, MAX_REPLY_LENGTH - notice.length).trim();
   if (!safe.toLowerCase().includes("non-authoritative")) {
     safe = `${safe}\n\n${notice}`;
   }

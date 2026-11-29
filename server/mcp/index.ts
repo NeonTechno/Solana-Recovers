@@ -285,15 +285,15 @@ export async function dispatch(
     case "rekey_get_resilience_score": {
       const address = requireString(args, "address");
       const bundle = await service.loadWallet(address);
-      return service.score(bundle);
+      return await service.score(bundle);
     }
 
     case "rekey_get_rewards": {
       const address = requireString(args, "address");
       const bundle = await service.loadWallet(address);
       return {
-        score: service.score(bundle),
-        rewards: service.rewards(bundle),
+        score: await service.score(bundle),
+        rewards: await service.rewards(bundle),
         streakDays: 0,
       };
     }
@@ -361,7 +361,7 @@ export async function dispatch(
     case "rekey_get_wallet_health": {
       const address = requireString(args, "address");
       const bundle = await service.loadWallet(address);
-      const score = service.score(bundle);
+      const score = await service.score(bundle);
       const active = bundle.requests.find(
         (r) => r.status === "Pending" || r.status === "Approved",
       );

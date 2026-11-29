@@ -228,8 +228,8 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     async (request, reply) => {
       const bundle = await service.loadWallet(request.params.address);
       return reply.send({
-        score: service.score(bundle),
-        rewards: service.rewards(bundle),
+        score: await service.score(bundle),
+        rewards: await service.rewards(bundle),
         streakDays: 0,
       });
     },
@@ -239,7 +239,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     "/api/wallet/:address/score",
     async (request, reply) => {
       const bundle = await service.loadWallet(request.params.address);
-      return reply.send(service.score(bundle));
+      return reply.send(await service.score(bundle));
     },
   );
 
@@ -272,7 +272,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       throw error;
     }
 
-    const score = service.score(bundle);
+    const score = await service.score(bundle);
     const active = bundle.requests.find(
       (r) => r.status === "Pending" || r.status === "Approved",
     );

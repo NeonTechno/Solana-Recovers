@@ -38,7 +38,7 @@ export interface ScoreFactor {
 const DAY = 24 * 60 * 60;
 
 export function computeResilienceScore(input: ScoreInput): ResilienceScore {
-  const { policy, hasActiveRequest, vaultEverFunded, policyUpdatedAt, now } = input;
+  const { policy, hasActiveRequest, vaultFundedBeyondRent, policyUpdatedAt, now } = input;
   const factors: ScoreFactor[] = [];
 
   // --- Guardian breadth & fault tolerance ---------------------------------
@@ -191,7 +191,7 @@ export function computeResilienceScore(input: ScoreInput): ResilienceScore {
   }
 
   // --- Funding ----------------------------------------------------------
-  if (vaultEverFunded) {
+  if (vaultFundedBeyondRent) {
     factors.push({
       id: "funding",
       label: "Vault funded beyond rent",
