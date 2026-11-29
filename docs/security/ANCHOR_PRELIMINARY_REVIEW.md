@@ -71,11 +71,10 @@ The largest remaining protocol risk is **recovery-request flooding and supersess
 
 ## Required next gates
 
-1. Fix RKY-001 with an on-chain single-active-request invariant and regression tests.
+1. Confirm the RKY-001 and RKY-005 remediations pass CI.
 2. Add SVM-level instruction/account-constraint tests (RKY-002).
 3. Run property/fuzz tests for policy, nonce, time and account-size boundaries.
-4. Reconcile the read-layer decoder with the exact Anchor account layout (RKY-005).
 5. Verify actual Devnet program ID, deployment, upgrade authority and build checksum.
 6. Obtain an independent audit before any real-value use.
 
-**Conclusion:** suitable for continued Devnet experimentation after the high-severity request-flooding issue is fixed and tested. Not ready for Mainnet or real funds.
+**Conclusion:** the branch contains targeted fixes for the two source-level issues above, but it is not yet verified until CI passes. It still needs SVM-level instruction tests and an independent audit. Not ready for Mainnet or real funds.
