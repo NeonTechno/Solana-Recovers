@@ -2,8 +2,9 @@
  * ReKey shared types — the single source of truth for the API, the MCP Gateway
  * and the frontend.
  *
- * This file mirrors `docs/api-contracts.md` §0 v1.0.0 EXACTLY.
- * Vibe owns it; Junie reads it. Do not hand-edit from another agent's branch.
+ * This file is the canonical TypeScript request/response contract.
+ * The human-readable route and tool reference lives in `docs/api-contracts.md`.
+ * Keep the server, MCP gateway, frontend and documentation aligned when it changes.
  *
  * Money is always integer lamports. Timestamps are always integer unix seconds.
  */
