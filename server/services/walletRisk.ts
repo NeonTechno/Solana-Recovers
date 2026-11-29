@@ -31,7 +31,7 @@ export interface WalletRiskReport {
   unknownPrograms: string[];
   externalIntel: {
     available: boolean;
-    reason?: "not_configured" | "search_failed" | "no_unrecognized_programs";
+    reason?: "not_configured" | "search_failed" | "no_unrecognized_programs" | "rate_limited";
     reports: Array<{ title: string; url: string; description: string; programIds: string[] }>;
     advisoryOnly: true;
   };
@@ -56,6 +56,9 @@ const ALLOWED_PROGRAMS = new Set([
   "CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS",
 ]);
 const cache = new Map<string, { at: number; report: WalletRiskReport }>();
+let firecrawlWindowStartedAt = Date.now();
+let firecrawlSearchCount = 0;
+const FIRECRAWL_SEARCHES_PER_MINUTE = 12;
 
 function amount(value: unknown): bigint {
   try { return BigInt(typeof value === "string" ? value : "0"); } catch { return 0n; }
@@ -84,6 +87,13 @@ async function enrichWithFirecrawl(
 ): Promise<WalletRiskReport["externalIntel"]> {
   if (programIds.length === 0) return unavailableIntel("no_unrecognized_programs");
   if (!config.firecrawl.configured) return unavailableIntel("not_configured");
+  const now = Date.now();
+  if (now - firecrawlWindowStartedAt >= 60_000) {
+    firecrawlWindowStartedAt = now;
+    firecrawlSearchCount = 0;
+  }
+  if (firecrawlSearchCount >= FIRECRAWL_SEARCHES_PER_MINUTE) return unavailableIntel("rate_limited");
+  firecrawlSearchCount += 1;
   const startedAt = Date.now();
   try {
     const response = await fetchImpl("https://api.firecrawl.dev/v2/search", {
@@ -263,4 +273,4 @@ export async function scanWalletHistory(
   return report;
 }
 
-export function resetWalletRiskCache(): void { cache.clear(); }
+export function resetWalletRiskCache(): void { cache.clear(); firecrawlWindowStartedAt = Date.now(); firecrawlSearchCount = 0; }
