@@ -23,6 +23,7 @@ import {
   deriveRecoveryRequestPda,
   deriveVaultPda,
   deriveWalletConfigPdaSync,
+  readRecoveryRequest,
   readWalletConfig,
   resolveCluster,
   type DecodedRecoveryRequest,
@@ -37,16 +38,11 @@ import {
 export const REQUEST_GRACE_SECONDS = 7 * 24 * 60 * 60;
 
 /**
- * V-1: how many SETTLED (final) requests are retained in the response window.
- * Active (Pending/Approved) requests are ALWAYS included, no matter how old.
- */
-export const REQUEST_WINDOW_SIZE = 64;
-
-/**
  * V-1 abuse bound: the service never scans more nonces than this per wallet.
- * A matching on-chain pending-request cap is recommended in the report; until
- * the Anchor program gains one (explicitly out of scope here), this server-side
- * bound keeps a flood of requests from turning into unbounded RPC work.
+ * Requests are scanned NEWEST FIRST down to nonce 0, so an ACTIVE request can
+ * never be hidden by a response window. The bound keeps a request flood from
+ * turning into unbounded RPC work; a matching on-chain pending-request cap is
+ * recommended in the report (Anchor program change, out of scope here).
  */
 export const MAX_SCAN_REQUESTS = 1024;
 
@@ -72,6 +68,12 @@ export interface WalletBundle {
   walletConfigPda: PublicKey;
   vaultPda: PublicKey;
   requests: RecoveryRequestView[];
+  /**
+   * False only when the request scan hit MAX_SCAN_REQUESTS for a wallet with
+   * more requests than that; consumers must then surface the truncation
+   * instead of presenting the list as complete.
+   */
+  requestsComplete: boolean;
 }
 
 export function toWalletSummary(
@@ -154,7 +156,7 @@ export class RekeyService {
       .catch(() => 0);
 
     const now = Math.floor(Date.now() / 1000);
-    const requests = await this.loadRequests(config, walletConfigPda, now);
+    const { views: requests, complete } = await this.loadRequests(config, walletConfigPda, now);
 
     return {
       summary: toWalletSummary(config, walletConfigPda, vaultPda, vaultBalanceLamports),
@@ -162,6 +164,7 @@ export class RekeyService {
       walletConfigPda,
       vaultPda,
       requests,
+      requestsComplete: complete,
     };
   }
 
@@ -169,44 +172,95 @@ export class RekeyService {
     config: DecodedWalletConfig,
     walletConfigPda: PublicKey,
     now: number,
-  ): Promise<RecoveryRequestView[]> {
-    // V-1: the previous implementation loaded nonces 0..63 only. Once a wallet
-    // had more than 64 requests, the NEWEST requests (highest nonces) fell off
-    // the end and were hidden — including active ones. Requests are now
-    // scanned NEWEST FIRST, in batches of 100 through getMultipleAccountsInfo
-    // (one RPC round trip per batch instead of one per request). The scan
-    // stops once a full window of settled requests has been collected AND the
-    // last scanned batch contained no active request, bounded by
-    // MAX_SCAN_REQUESTS so a request flood cannot create unbounded RPC work.
+  ): Promise<{ views: RecoveryRequestView[]; complete: boolean }> {
+    // V-1: the original implementation loaded nonces 0..63 only, so newer
+    // requests (highest nonces) fell off the end — including active ones.
+    // Requests are now scanned NEWEST FIRST down to nonce 0, in batches of 100
+    // through getMultipleAccountsInfo (one RPC round trip per batch), bounded
+    // by MAX_SCAN_REQUESTS so a request flood cannot create unbounded RPC
+    // work. Ordering is deterministic: descending nonce.
     const views: RecoveryRequestView[] = [];
     const BATCH_SIZE = 100;
-    let activeInLastBatch = false;
-    let settledCollected = 0;
     let end = config.nextNonce;
-    while (end > 0 && settledCollected < REQUEST_WINDOW_SIZE && config.nextNonce - end < MAX_SCAN_REQUESTS) {
-      const start = Math.max(0, end - BATCH_SIZE);
+    let scanned = 0;
+    while (end > 0 && scanned < MAX_SCAN_REQUESTS) {
+      const size = Math.min(BATCH_SIZE, MAX_SCAN_REQUESTS - scanned);
+      const start = Math.max(0, end - size);
       const nonces: number[] = [];
       for (let nonce = end - 1; nonce >= start; nonce--) nonces.push(nonce);
       const pdas = nonces.map((n) => deriveRecoveryRequestPda(walletConfigPda, n)[0]);
       const infos = await this.connection
         .getMultipleAccountsInfo(pdas, "confirmed")
         .catch(() => []);
-      activeInLastBatch = false;
       for (let i = 0; i < nonces.length; i++) {
         const info = infos[i];
         if (!info || !info.owner.equals(PROGRAM_ID)) continue;
         const request = decodeRecoveryRequest(info.data);
         if (!request) continue;
         views.push(toRequestView(request, config.threshold, now));
-        if (request.status === "Pending" || request.status === "Approved") {
-          activeInLastBatch = true;
-        } else {
-          settledCollected++;
-        }
       }
+      scanned += end - start;
       end = start;
     }
-    return views;
+    return { views, complete: end === 0 };
+  }
+
+  /**
+   * Reads ONE recovery request directly from its PDA instead of scanning the
+   * request window. Two RPC calls (config + request) regardless of nextNonce.
+   */
+  async getRequest(address: string, nonce: number): Promise<RecoveryRequestView> {
+    let owner: PublicKey;
+    try {
+      owner = new PublicKey(address);
+    } catch {
+      throw new RekeyError("invalid_address", "Not a valid Solana address.", 400);
+    }
+    if (!Number.isInteger(nonce) || nonce < 0) {
+      throw new RekeyError("invalid_nonce", "nonce must be a non-negative integer.", 400);
+    }
+    const config = await readWalletConfig(this.connection, owner);
+    if (!config) {
+      throw new RekeyError(
+        "wallet_not_found",
+        "No ReKey wallet is configured for this address.",
+        404,
+      );
+    }
+    const [walletConfigPda] = deriveWalletConfigPdaSync(config.initialOwner);
+    const request = await readRecoveryRequest(this.connection, walletConfigPda, nonce);
+    if (!request) {
+      throw new RekeyError("request_not_found", "No such recovery request.", 404);
+    }
+    return toRequestView(request, config.threshold, Math.floor(Date.now() / 1000));
+  }
+
+  /**
+   * Shared readiness probe for the health endpoint and the MCP readiness and
+   * health tools. Reports whether the RPC is reachable and whether the ReKey
+   * program is actually deployed and executable on the target cluster.
+   */
+  async readiness(programId: string): Promise<{
+    rpcReachable: boolean;
+    programDeployed: boolean;
+  }> {
+    let rpcReachable = false;
+    try {
+      await this.connection.getSlot("confirmed");
+      rpcReachable = true;
+    } catch {
+      rpcReachable = false;
+    }
+    let programDeployed = false;
+    if (rpcReachable) {
+      try {
+        const info = await this.connection.getAccountInfo(new PublicKey(programId), "confirmed");
+        programDeployed = info !== null && info.executable;
+      } catch {
+        programDeployed = false;
+      }
+    }
+    return { rpcReachable, programDeployed };
   }
 
   /**
@@ -281,6 +335,13 @@ export class RekeyService {
     // Defaulting the actor to the address preserves the original single-role
     // behaviour for wallets that have never recovered.
     const actor = args.actor ?? address;
+    if (args.actor !== undefined) {
+      try {
+        new PublicKey(args.actor);
+      } catch {
+        throw new RekeyError("invalid_address", "actor is not a valid address.", 400);
+      }
+    }
 
     const base = {
       mode: "live" as const,
@@ -461,6 +522,13 @@ export class RekeyService {
             409,
           );
         }
+        if (args.recipient !== undefined) {
+          try {
+            new PublicKey(args.recipient);
+          } catch {
+            throw new RekeyError("invalid_address", "recipient is not a valid address.", 400);
+          }
+        }
         const vaultPda = deriveVaultPda(liveWalletConfigPda)[0];
         warnings.push(
           "The program preserves the vault rent floor, so the withdrawal may be slightly less than requested.",
@@ -495,9 +563,6 @@ export class RekeyService {
           newOwner = new PublicKey(args.newOwner);
         } catch {
           throw new RekeyError("invalid_address", "newOwner is not a valid address.", 400);
-        }
-        if (newOwner.equals(liveConfig.owner)) {
-          throw new RekeyError("same_owner", "The new owner matches the current owner.", 409);
         }
         if (newOwner.equals(liveConfig.owner)) {
           throw new RekeyError("same_owner", "The new owner matches the current owner.", 409);
@@ -756,7 +821,14 @@ export class RekeyService {
     }
 
     const limited = signatures.slice(0, max);
-    const parsed = await Promise.all(limited.map((s) => this.parseTransaction(s)));
+    // Bounded parallel fetch: at most TRANSACTION_BATCH_SIZE getTransaction
+    // calls in flight, instead of one per signature all at once.
+    const TRANSACTION_BATCH_SIZE = 10;
+    const parsed: Array<ActivityEvent | null> = [];
+    for (let i = 0; i < limited.length; i += TRANSACTION_BATCH_SIZE) {
+      const batch = limited.slice(i, i + TRANSACTION_BATCH_SIZE);
+      parsed.push(...(await Promise.all(batch.map((s) => this.parseTransaction(s)))));
+    }
     const events = parsed.filter((e): e is ActivityEvent => e !== null);
     events.sort((a, b) => (b.blockTime ?? 0) - (a.blockTime ?? 0));
     return events;

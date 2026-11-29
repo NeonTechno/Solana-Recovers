@@ -239,12 +239,7 @@ export async function dispatch(
     case "rekey_get_recovery_request": {
       const address = requireString(args, "address");
       const nonce = requireInteger(args, "nonce");
-      const bundle = await service.loadWallet(address);
-      const found = bundle.requests.find((r) => r.nonce === nonce);
-      if (!found) {
-        throw new RekeyError("request_not_found", "No such recovery request.", 404);
-      }
-      return found;
+      return service.getRequest(address, nonce);
     }
 
     case "rekey_list_guardians": {
@@ -265,13 +260,7 @@ export async function dispatch(
     }
 
     case "rekey_get_health": {
-      let rpcReachable = false;
-      try {
-        await service["connection"].getSlot("confirmed");
-        rpcReachable = true;
-      } catch {
-        rpcReachable = false;
-      }
+      const { rpcReachable } = await service.readiness(config.programId);
       return {
         ok: true,
         cluster: config.cluster,
@@ -315,38 +304,20 @@ export async function dispatch(
         throw new RekeyError("unknown_action", `Unknown recovery action: ${action}`, 400);
       }
       const plan = await service.buildPlan(address, action as RecoveryAction, {
-        newOwner: typeof args.newOwner === "string" ? args.newOwner : undefined,
-        nonce: typeof args.nonce === "number" ? args.nonce : undefined,
-        actor: typeof args.actor === "string" ? args.actor : undefined,
-        guardians: Array.isArray(args.guardians) ? (args.guardians as string[]) : undefined,
-        threshold: typeof args.threshold === "number" ? args.threshold : undefined,
-        delaySeconds: typeof args.delaySeconds === "number" ? args.delaySeconds : undefined,
-        amount: typeof args.amount === "number" ? args.amount : undefined,
-        recipient: typeof args.recipient === "string" ? args.recipient : undefined,
+        newOwner: optionalAddress(args, "newOwner"),
+        nonce: optionalInteger(args, "nonce"),
+        actor: optionalAddress(args, "actor"),
+        guardians: addressArray(args, "guardians"),
+        threshold: optionalInteger(args, "threshold"),
+        delaySeconds: optionalInteger(args, "delaySeconds"),
+        amount: optionalInteger(args, "amount"),
+        recipient: optionalAddress(args, "recipient"),
       });
       return plan;
     }
 
     case "rekey_get_service_readiness": {
-      let rpcReachable = false;
-      try {
-        await service["connection"].getSlot("confirmed");
-        rpcReachable = true;
-      } catch {
-        rpcReachable = false;
-      }
-      let programDeployed = false;
-      if (rpcReachable) {
-        try {
-          const info = await service["connection"].getAccountInfo(
-            new PublicKey(config.programId),
-            "confirmed",
-          );
-          programDeployed = info !== null && info.executable;
-        } catch {
-          programDeployed = false;
-        }
-      }
+      const { rpcReachable, programDeployed } = await service.readiness(config.programId);
       return {
         ok: rpcReachable,
         cluster: config.cluster,
@@ -373,6 +344,7 @@ export async function dispatch(
         recommendations: score.factors
           .filter((factor) => factor.impact < 0)
           .map((factor) => factor.detail),
+        requestsTruncated: !bundle.requestsComplete,
       };
     }
 
@@ -387,19 +359,69 @@ function requireString(args: Record<string, unknown>, key: string): string {
     throw new RekeyError("invalid_argument", `${key} is required.`, 400);
   }
   if (key === "address") {
-    try {
-      new PublicKey(value);
-    } catch {
-      throw new RekeyError("invalid_address", "Not a valid Solana address.", 400);
-    }
+    requireValidAddress(value, key);
   }
   return value;
+}
+
+function requireValidAddress(value: string, key: string): void {
+  try {
+    new PublicKey(value);
+  } catch {
+    throw new RekeyError("invalid_address", `${key} is not a valid Solana address.`, 400);
+  }
+}
+
+/** Validates an optional base58 address argument, or undefined. */
+function optionalAddress(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0) {
+    throw new RekeyError("invalid_argument", `${key} must be a string.`, 400);
+  }
+  requireValidAddress(value, key);
+  return value;
+}
+
+/** Validates an optional integer argument (negative values rejected). */
+function optionalInteger(args: Record<string, unknown>, key: string): number | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw new RekeyError("invalid_argument", `${key} must be an integer.`, 400);
+  }
+  if (value < 0) {
+    throw new RekeyError("invalid_argument", `${key} must be non-negative.`, 400);
+  }
+  return value;
+}
+
+/** Validates an optional array of base58 addresses. */
+function addressArray(args: Record<string, unknown>, key: string): string[] | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw new RekeyError("invalid_argument", `${key} must be an array of addresses.`, 400);
+  }
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new RekeyError("invalid_argument", `${key} must contain only strings.`, 400);
+    }
+    requireValidAddress(entry, key);
+  }
+  return value as string[];
 }
 
 function requireInteger(args: Record<string, unknown>, key: string): number {
   const value = args[key];
   if (typeof value !== "number" || !Number.isInteger(value)) {
     throw new RekeyError("invalid_argument", `${key} must be an integer.`, 400);
+  }
+  if (key === "nonce" && value < 0) {
+    throw new RekeyError("invalid_argument", "nonce must be non-negative.", 400);
+  }
+  if (key === "limit" && (value < 1 || value > 100)) {
+    throw new RekeyError("invalid_argument", "limit must be between 1 and 100.", 400);
   }
   return value;
 }

@@ -117,11 +117,32 @@ test("V-1: a flood of requests is bounded by the server-side scan cap", async ()
   const response = await app.inject({ method: "GET", url: walletUrl() + "/recovery/requests" });
   assert.equal(response.statusCode, 200);
   const body = response.json();
-  // One batch of 100 settled the window, so scanning stops: bounded RPC
-  // usage, and the NEWEST requests are the ones kept.
-  assert.equal(body.requests.length, 100);
+  // The scan walks NEWEST FIRST down to nonce 0 in batches of 100 (bounded
+  // RPC usage) and returns the complete history with an honest truncation
+  // flag, so neither settled nor active requests can be silently hidden.
+  assert.equal(body.requests.length, 150);
   assert.equal(body.requests[0].nonce, 149);
-  assert.equal(body.requests[body.requests.length - 1].nonce, 50);
+  assert.equal(body.requests[body.requests.length - 1].nonce, 0);
+  assert.equal(body.requestsTruncated, false);
+});
+
+test("V-1: a wallet with more requests than the scan cap reports the truncation", async () => {
+  const { app, state } = await makeApp();
+  const { walletConfig } = installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A],
+    threshold: 1,
+    delaySeconds: 3600,
+    nextNonce: 1200,
+  });
+  installManyRequests(state, walletConfig, 1200, null);
+
+  const response = await app.inject({ method: "GET", url: walletUrl() + "/recovery/requests" });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.requests.length, 1024);
+  assert.equal(body.requests[0].nonce, 1199);
+  assert.equal(body.requestsTruncated, true);
 });
 
 // ------------------------------------------------------------------ V-2
