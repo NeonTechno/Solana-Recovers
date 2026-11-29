@@ -377,3 +377,67 @@ test("AI: a persistent 429 exhausts the retry budget and degrades", async () => 
     globalThis.fetch = original;
   }
 });
+
+test("AI: a transient primary failure falls over to the next provider in the chain", async () => {
+  const configWithChain: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://primary.invalid/v1", apiKey: "k1", model: "m1" },
+      { name: "fallback", baseUrl: "https://fallback.invalid/v1", apiKey: "k2", model: "m2" },
+    ],
+  };
+  const calls: string[] = [];
+  const fetchImpl = (async (url: string | URL | Request) => {
+    calls.push(String(url));
+    if (String(url).startsWith("https://primary.invalid")) {
+      throw new Error("connection refused");
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Fallback answered." } }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const outcome = await callProvider(configWithChain, "security_review", "q", aiContext, fetchImpl);
+  assert.equal(calls.length, 3, "the primary retries once before the fallback provider is tried");
+  assert.equal(outcome.degraded, false);
+  assert.equal(outcome.reply, "Fallback answered.");
+  assert.equal(outcome.provider, "fallback");
+});
+
+test("AI: unusable output from the primary also triggers the fallback chain", async () => {
+  const configWithChain: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://primary.invalid/v1", apiKey: "k1", model: "m1" },
+      { name: "kimi", baseUrl: "https://kimi.invalid/v1", apiKey: "k2", model: "m2" },
+    ],
+  };
+  const fetchImpl = (async (url: string | URL | Request) => {
+    if (String(url).startsWith("https://primary.invalid")) {
+      return new Response("<html>not json</html>", { status: 200, headers: { "content-type": "text/html" } });
+    }
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "Kimi answered." } }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const outcome = await callProvider(configWithChain, "security_review", "q", aiContext, fetchImpl);
+  assert.equal(outcome.degraded, false);
+  assert.equal(outcome.reply, "Kimi answered.");
+  assert.equal(outcome.provider, "kimi");
+});
+
+test("AI: an empty provider chain degrades with missing_key, never throws", async () => {
+  const configNoKeys: AiConfig = {
+    ...aiConfig,
+    providers: [
+      { name: "primary", baseUrl: "https://x.invalid/v1", apiKey: "", model: "m" },
+      { name: "mistral", baseUrl: "https://y.invalid/v1", apiKey: "", model: "m" },
+    ],
+  };
+  const outcome = await callProvider(configNoKeys, "security_review", "q", aiContext);
+  assert.equal(outcome.degraded, true);
+  assert.equal(outcome.reason, "missing_key");
+});

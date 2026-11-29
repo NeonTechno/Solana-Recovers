@@ -28,6 +28,12 @@ export interface ServerConfig {
     apiKey: string;
     model: string;
     configured: boolean;
+    /**
+     * Ordered OpenAI-compatible fallback chain (AI Orchestration). The first
+     * entry mirrors baseUrl/apiKey/model; later entries are used when earlier
+     * providers fail transiently or return unusable output.
+     */
+    providers: Array<{ name: string; baseUrl: string; apiKey: string; model: string }>;
   };
   /**
    * Firecrawl (optional): enables the advisory network-intelligence scrape.
@@ -62,11 +68,41 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     env.AI_BASE_URL,
     env.NVIDIA_BASE_URL,
     env.NVIDIA_NIM_API_BASE,
+    env.INVOKE_URL,
     "https://integrate.api.nvidia.com/v1",
   )!;
 
-  const apiKey = pick(env.AI_API_KEY, env.NVIDIA_API_KEY, env.NVIDIA_NIM_API_KEY) ?? "";
+  const apiKey = pick(env.AI_API_KEY, env.NVIDIA_API_KEY, env.NVIDIA_API_KEY1) ?? "";
   const model = pick(env.AI_MODEL, env.NVIDIA_SAFETY_MODEL, "mistralai/mistral-large-4-1t-a52b")!;
+
+  const fallbackKey = pick(env.MISTRAL_API_KEY, env.MINIMAX_API_KEY, env.KIMI_API_KEY, env.AI_API_KEY, env.NVIDIA_API_KEY1, env.NVIDIA_API_KEY) ?? "";
+  const providers = [
+    { name: "primary", baseUrl, apiKey, model },
+    ...(pick(env.MISTRAL_MODEL)
+      ? [{
+          name: "mistral",
+          baseUrl: pick(env.MISTRAL_BASE_URL, "https://api.mistral.ai/v1")!,
+          apiKey: fallbackKey,
+          model: pick(env.MISTRAL_MODEL)!,
+        }]
+      : []),
+    ...(pick(env.MINIMAX_MODEL)
+      ? [{
+          name: "minimax",
+          baseUrl: pick(env.MINIMAX_BASE_URL, "https://api.minimax.chat/v1")!,
+          apiKey: fallbackKey,
+          model: pick(env.MINIMAX_MODEL)!,
+        }]
+      : []),
+    ...(pick(env.KIMI_MODEL)
+      ? [{
+          name: "kimi",
+          baseUrl: pick(env.KIMI_BASE_URL, "https://api.moonshot.cn/v1")!,
+          apiKey: fallbackKey,
+          model: pick(env.KIMI_MODEL)!,
+        }]
+      : []),
+  ].filter((provider) => provider.apiKey.length > 0);
 
   return {
     cluster,
@@ -84,7 +120,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       baseUrl,
       apiKey,
       model,
-      configured: apiKey.length > 0,
+      configured: providers.length > 0,
+      providers,
     },
     firecrawl: {
       apiKey: pick(env.FIRECRAWL_API_KEY) ?? "",
