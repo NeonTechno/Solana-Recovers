@@ -13,6 +13,7 @@ import { getHealth } from "./api/client";
 import type { ApiHealth } from "./api/types";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
 import { AsciiField } from "./AsciiField";
+import { ReKeyIllustration } from "./components/ReKeyIllustration";
 
 type Tab = "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards";
 type NoticeKind = "info" | "success" | "error";
@@ -277,6 +278,26 @@ function App() {
           </section>}
 
           {tab === "overview" && <>
+            <section className="rk-dashboard-hero" aria-labelledby="rk-dashboard-title">
+              <div className="rk-dashboard-hero-copy">
+                <span className="rk-dashboard-kicker"><i /> YOUR DIGITAL LIFELINE</span>
+                <h2 id="rk-dashboard-title">A little more <em>peace of mind.</em></h2>
+                <p>Build a recovery circle around your wallet. Understand every permission, every approval and every step before it matters.</p>
+                <div className="rk-dashboard-actions">
+                  <button className="rk-hero-primary" type="button" onClick={() => selectTab("recovery")}>Explore recovery <ChevronRight size={16} aria-hidden="true" /></button>
+                  <button className="rk-hero-secondary" type="button" onClick={() => selectTab("guardians")}>Meet the guardians <Users size={15} aria-hidden="true" /></button>
+                </div>
+                <div className="rk-dashboard-proof"><span><i /> NON-CUSTODIAL BY DESIGN</span><span>✳ DEVNET PREVIEW</span></div>
+              </div>
+              <div className="rk-dashboard-hero-art" aria-label="ReKey guardian and resilience illustrations">
+                <span className="rk-art-orbit rk-art-orbit-one" />
+                <span className="rk-art-orbit rk-art-orbit-two" />
+                <div className="rk-art-sticker rk-art-sticker-top">YOUR PEOPLE. YOUR RULES.</div>
+                <ReKeyIllustration name="resilience" className="rk-hero-resilience" label="ReKey resilience mascot illustration" />
+                <ReKeyIllustration name="guardians" className="rk-hero-guardians" label="ReKey guardian illustration" />
+                <span className="rk-art-spark rk-art-spark-one">✦</span><span className="rk-art-spark rk-art-spark-two">✧</span>
+              </div>
+            </section>
             <section className="stats-grid">
               <div className="stat-card balance-card">
                 <div className="stat-top"><span>CONNECTED WALLET</span><div className="stat-icon"><Wallet size={17}/></div></div>
