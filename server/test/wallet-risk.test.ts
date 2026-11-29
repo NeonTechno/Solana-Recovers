@@ -112,3 +112,15 @@ test("wallet risk API rejects invalid addresses and serves a valid read-only sca
   assert.equal(valid.json().riskLevel, "no_obvious_signals");
   await app.close();
 });
+
+test("wallet scan reports partial data when RPC cannot parse every signature", async () => {
+  resetWalletRiskCache();
+  const connection = {
+    getSignaturesForAddress: async () => [{ signature: "sig-a" }, { signature: "sig-b" }],
+    getParsedTransactions: async () => [null, null],
+  } as unknown as Connection;
+  const report = await scanWalletHistory(connection, OWNER, 10, configWithKey());
+  assert.equal(report.complete, false);
+  assert.equal(report.unparsedTransactions, 2);
+  assert.equal(report.scannedTransactions, 0);
+});
