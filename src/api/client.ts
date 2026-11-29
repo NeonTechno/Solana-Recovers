@@ -46,6 +46,27 @@ export class ApiRequestError extends Error {
   }
 }
 
+/**
+ * Friendly fallbacks for failures that arrive without a usable error
+ * envelope (empty proxy bodies, HTML error pages). 429 and 5xx are
+ * retryable-with-delay situations and must not read as user mistakes.
+ */
+function friendlyHttpFailure(status: number): { message: string; code: string } {
+  if (status === 429) {
+    return {
+      message: "The ReKey API is receiving too many requests right now. Wait a moment and try again.",
+      code: "rate_limited",
+    };
+  }
+  if (status >= 500) {
+    return {
+      message: "The ReKey API is temporarily unavailable. Try again shortly.",
+      code: "server_error",
+    };
+  }
+  return { message: `The ReKey API returned HTTP ${status}.`, code: "http_error" };
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   const timeoutSignal = AbortSignal.timeout(API_TIMEOUT_MS);
@@ -77,10 +98,11 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Some proxies return an empty body for upstream failures.
     }
+    const fallback = friendlyHttpFailure(response.status);
     throw new ApiRequestError(
-      body?.error?.message ?? `The ReKey API returned HTTP ${response.status}. Try again shortly.`,
+      body?.error?.message ?? fallback.message,
       response.status,
-      body?.error?.code ?? "http_error",
+      body?.error?.code ?? fallback.code,
     );
   }
 

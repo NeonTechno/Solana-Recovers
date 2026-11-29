@@ -9,6 +9,7 @@ import {
   getHealth,
   getRecoveryRequests,
   getRewards,
+  getWalletSummary,
 } from "../src/api/client.ts";
 
 const originalFetch = globalThis.fetch;
@@ -97,6 +98,46 @@ test("network failures become a visible typed API error", async () => {
     assert.ok(error instanceof ApiRequestError);
     assert.equal(error.status, 0);
     assert.equal(error.code, "network_error");
+    return true;
+  });
+});
+test("a 429 without an error envelope falls back to a friendly rate-limit message", async () => {
+  globalThis.fetch = async () => new Response("", { status: 429 });
+
+  await assert.rejects(getHealth(), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 429);
+    assert.equal(error.code, "rate_limited");
+    assert.match(error.message, /too many requests/i);
+    return true;
+  });
+});
+
+test("a 5xx without an error envelope falls back to a friendly server-error message", async () => {
+  globalThis.fetch = async () => new Response("<html>502 Bad Gateway</html>", {
+    status: 502,
+    headers: { "content-type": "text/html" },
+  });
+
+  await assert.rejects(getWalletSummary("wallet-address"), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 502);
+    assert.equal(error.code, "server_error");
+    assert.match(error.message, /temporarily unavailable/i);
+    return true;
+  });
+});
+
+test("a 429 keeps the server-provided contract code when one is present", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { code: "rate_limited", message: "Slow down" },
+  }), { status: 429 });
+
+  await assert.rejects(getRewards("wallet-address"), error => {
+    assert.ok(error instanceof ApiRequestError);
+    assert.equal(error.status, 429);
+    assert.equal(error.code, "rate_limited");
+    assert.equal(error.message, "Slow down");
     return true;
   });
 });
