@@ -85,6 +85,8 @@ export interface WalletRiskReport {
   scannedAt: number;
   scannedTransactions: number;
   signaturesChecked: number;
+  unparsedTransactions: number;
+  complete: boolean;
   riskLevel: "high" | "medium" | "low" | "no_obvious_signals";
   findings: WalletRiskFinding[];
   unknownPrograms: string[];
