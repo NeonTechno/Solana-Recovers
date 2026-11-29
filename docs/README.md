@@ -7,7 +7,7 @@ This directory contains the technical, security, operational and integration doc
 - [Repository overview and developer workflow](../README.md) — product scope, architecture, implementation status, local setup, CI and deployment gates.
 - [Architecture](architecture.md) — program accounts, instructions, recovery state machine and existing-wallet migration boundary.
 - [Security model](security-model.md) — threats, implemented controls, test coverage, limitations and deployment gates.
-- [Transaction lifecycle](TRANSACTION_LIFECYCLE.md) — recovery transitions, unsigned plans, signing and confirmation semantics.
+- [Transaction lifecycle](TRANSACTION_LIFECYCLE.md) — recovery transitions, unsigned plans, signing and confirmation semantics.\n- [API and MCP contract](api-contracts.md) — HTTP routes, read-only tools, unsigned plans and error semantics.
 
 ## Engineering references
 
