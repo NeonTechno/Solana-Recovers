@@ -124,8 +124,9 @@ Status below describes repository evidence, not a claim that a production servic
 | Web application | React 18 + Vite; Phantom/Solflare wallet adapters and optional WalletConnect Solana adapter (`VITE_WALLETCONNECT_PROJECT_ID`); guided onboarding and simplified Lucide iconography. |
 | Recovery UI | API-backed recovery request and transaction-review surfaces exist. The overview also contains a clearly labelled browser-only demo. |
 | Application API | Fastify service reads Solana state, returns unsigned recovery plans, and exposes an opt-in wallet-risk scan (`GET /api/wallet/:address/risk`). |
-| MCP | Twelve read-only tools over local stdio and hosted stateless Streamable HTTP at `POST /mcp`, including an explicit unsigned transaction-proposal tool. |
-| Wallet risk scanner | Solana RPC transaction parsing plus optional Firecrawl program-ID web enrichment; user-triggered and read-only. |\n| AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
+| MCP | Thirteen read-only tools over local stdio and hosted stateless Streamable HTTP at `POST /mcp`, including an explicit unsigned transaction-proposal tool. |
+| Wallet risk scanner | Solana RPC transaction parsing plus optional Firecrawl program-ID web enrichment; user-triggered and read-only. 
+| AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
 | Anchor program | Nine instructions cover wallet initialization, policy updates, guardian recovery, SOL withdrawal and terminal-request rent reclamation; native Rust tests cover the core state transitions. |
 | SBF build | A dedicated GitHub Actions workflow builds the program on Linux and publishes a commit-pinned artifact from `main`; it does not deploy the program. |
 | Local-validator integration | Not yet covered by the current CI workflow; account-constraint and SVM integration tests remain required. |
