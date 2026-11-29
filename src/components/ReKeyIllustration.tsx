@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export type IllustrationName =
   | "wallet"
   | "security"
@@ -16,17 +18,28 @@ interface ReKeyIllustrationProps {
   label?: string;
 }
 
-export function ReKeyIllustration({ name, className, label }: ReKeyIllustrationProps) {
+const spritePosition: Record<IllustrationName, CSSProperties["backgroundPosition"]> = {
+  resilience: "0% 0%",
+  guardians: "50% 0%",
+  security: "100% 0%",
+  recovery: "0% 50%",
+  assistant: "50% 50%",
+  mcp: "100% 50%",
+  achievement: "0% 100%",
+  rewards: "50% 100%",
+  activity: "100% 100%",
+  wallet: "0% 50%",
+};
+
+export function ReKeyIllustration({ name, className = "", label }: ReKeyIllustrationProps) {
   return (
-    <svg
-      className={className}
-      viewBox="0 0 240 180"
+    <div
+      className={`rk-user-art rk-user-art--${name} ${className}`.trim()}
+      style={{ backgroundPosition: spritePosition[name] }}
+      data-art={name}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      focusable="false"
-    >
-      <use href={`/assets/rekey-illustrations.svg#${name}`} />
-    </svg>
+    />
   );
 }
