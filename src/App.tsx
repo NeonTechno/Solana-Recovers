@@ -12,9 +12,7 @@ import { initialRecoveryDemo, recoveryDemoReducer } from "./recoveryDemo";
 import { getHealth } from "./api/client";
 import type { ApiHealth } from "./api/types";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
-import { AsciiField } from "./AsciiField";
-import { CursorHalo } from "./CursorHalo";
-import { AsciiGlyph } from "./ascii/AsciiArt";
+import { TourGuide } from "./TourGuide";
 
 type Tab = "overview" | "recovery" | "guardians" | "activity" | "assistant" | "mcp" | "rewards";
 type NoticeKind = "info" | "success" | "error";
@@ -38,6 +36,7 @@ function App() {
   const { status: recoveryState, approvals } = recoveryDemo;
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(true);
   const mobileSidebarRef = useRef<HTMLElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const notificationsButtonRef = useRef<HTMLButtonElement>(null);
@@ -208,8 +207,6 @@ function App() {
 
   return (
     <div className="app-shell">
-      <AsciiField />
-      <CursorHalo />
       <aside ref={mobileSidebarRef} id="primary-sidebar" aria-label="Primary navigation" className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark"><img src="/rekey-logo.jpg" alt="" width="40" height="40" /></div>
@@ -247,6 +244,7 @@ function App() {
           </div>
           <div className="topbar-right">
             <div className={`top-status api-status api-${apiStatus}`} role="status" aria-live="polite"><span className="pulse-dot"/> {apiStatus === "checking" ? "Checking API" : apiStatus === "offline" ? "API offline · demo ready" : health?.rpcReachable ? `${health.cluster} API live` : "API live · RPC offline"}</div>
+            <button className="icon-button tour-help-button" type="button" onClick={() => setTourOpen(true)} aria-label="Open guided tour" title="Guided tour"><CircleHelp size={18}/></button>
             <div className="notification-wrap">
               <button ref={notificationsButtonRef} className="icon-button notification-button" type="button" aria-label="Notifications" aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen(open => !open)}><Bell size={18}/></button>
               {notificationsOpen && <section id="notifications-panel" className="notification-panel" aria-label="Notifications" role="region">
@@ -269,6 +267,7 @@ function App() {
           </div>
 
           <div className="prototype-warning" role="note"><ShieldAlert size={17}/><div><strong>Live data, clear boundaries</strong><span>Wallet connection and Devnet balance use Solana RPC. API reads are labelled live; the prototype sandbox is simulated. No passkey/WebAuthn support is implemented.</span></div></div>
+          {tourOpen && <TourGuide connected={connected} onNavigate={selectTab} onDismiss={() => setTourOpen(false)} />}
           {apiStatus === "offline" && <div className="api-offline-banner" role="status"><CircleHelp size={16} aria-hidden="true" /><span>The ReKey API is offline. Your wallet and Devnet balance remain available; demo recovery has no chain effect.</span><button className="text-action" type="button" onClick={() => { setApiStatus("checking"); void getHealth().then(result => { setHealth(result); setApiStatus(result.ok ? "online" : "offline"); }).catch(() => setApiStatus("offline")); }}>Retry connection</button></div>}
 
           {notice && <div className={`notice-banner notice-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"} aria-live={notice.kind === "error" ? "assertive" : "polite"}><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={15}/></button></div>}
@@ -307,25 +306,25 @@ function App() {
               </div>
               <div className="quest-grid">
                 <button className="quest-card quest-card-guardians" type="button" onClick={() => selectTab("guardians")}>
-                  <span className="quest-card-art"><AsciiGlyph kind="circle" /></span>
+                  <span className="quest-card-art"><Users size={30} strokeWidth={1.6} aria-hidden="true" /></span>
                   <span className="quest-card-meta"><span>MISSION 01</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Build your circle</strong>
                   <small>Explore guardian roles and the 2-of-3 approval model.</small>
                 </button>
                 <button className="quest-card quest-card-recovery" type="button" onClick={() => selectTab("recovery")}>
-                  <span className="quest-card-art"><AsciiGlyph kind="flow" /></span>
+                  <span className="quest-card-art"><RefreshCw size={30} strokeWidth={1.6} aria-hidden="true" /></span>
                   <span className="quest-card-meta"><span>MISSION 02</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Run a recovery drill</strong>
                   <small>Try the clearly marked sandbox before any real recovery action.</small>
                 </button>
                 <button className="quest-card quest-card-rewards" type="button" onClick={() => selectTab("rewards")}>
-                  <span className="quest-card-art"><AsciiGlyph kind="score" /></span>
+                  <span className="quest-card-art"><Award size={30} strokeWidth={1.6} aria-hidden="true" /></span>
                   <span className="quest-card-meta"><span>MISSION 03</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Check your resilience</strong>
                   <small>Inspect the deterministic score and available milestones.</small>
                 </button>
                 <button className="quest-card quest-card-activity" type="button" onClick={() => selectTab("activity")}>
-                  <span className="quest-card-art"><AsciiGlyph kind="signal" /></span>
+                  <span className="quest-card-art"><Activity size={30} strokeWidth={1.6} aria-hidden="true" /></span>
                   <span className="quest-card-meta"><span>MISSION 04</span><span className="quest-open">OPEN <ChevronRight size={12}/></span></span>
                   <strong>Read the signals</strong>
                   <small>Review wallet activity and recovery events from the API.</small>
