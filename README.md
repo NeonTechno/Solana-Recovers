@@ -256,11 +256,19 @@ The API defaults to Devnet and port `8787`. Configure it with environment variab
 
 ### MCP gateway
 
-With server dependencies installed, run the stdio gateway from the repository root:
+With server dependencies installed, run the local stdio gateway from the repository root:
 
 ```bash
 node --experimental-strip-types server/mcp/index.ts
 ```
+
+For remote MCP clients that support Streamable HTTP, use:
+
+```text
+https://rekey-api-production.onrender.com/mcp
+```
+
+The hosted endpoint is stateless and exposes twelve read-only tools. `rekey_propose_transaction` returns an unsigned instruction plan for wallet review; it never signs or submits. Browser-based MCP Inspector sessions from `localhost:6274` are included in the API CORS allowlist. Readiness correctly remains false until the Anchor program is actually deployed to Devnet.
 
 ### Rust checks
 
