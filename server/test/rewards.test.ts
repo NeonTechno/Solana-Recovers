@@ -36,7 +36,7 @@ function input(overrides: Partial<ScoreInput> = {}): ScoreInput {
   return {
     policy: policy(),
     hasActiveRequest: false,
-    vaultEverFunded: true,
+    vaultFundedBeyondRent: true,
     policyUpdatedAt: NOW - 30 * 24 * 60 * 60,
     now: NOW,
     ...overrides,
@@ -63,7 +63,7 @@ test("the score stays within 0..100", () => {
     input({
       policy: policy({ guardians: [], threshold: 0, delaySeconds: 0 }),
       hasActiveRequest: true,
-      vaultEverFunded: false,
+      vaultFundedBeyondRent: false,
       policyUpdatedAt: 0,
     }),
   );
@@ -143,7 +143,6 @@ test("rewards are earned when their requirement is met", () => {
   assert.equal(byId.get("guardian-circle")?.earned, true);
   assert.equal(byId.get("cooling-off")?.earned, true);
   assert.equal(byId.get("funded-vault")?.earned, true);
-  assert.equal(byId.get("steady-hand")?.earned, true);
   assert.equal(byId.get("clear-signals")?.earned, true);
   assert.equal(byId.get("first-guardian")?.earned, true);
 });
@@ -163,4 +162,52 @@ test("an active request clears the clear-signals reward", () => {
   const byId = new Map(rewards.map((r) => [r.id, r]));
   assert.equal(byId.get("clear-signals")?.earned, false);
   assert.equal(byId.get("clear-signals")?.progress, 0);
+});
+
+test("the unverifiable steady-hand streak reward has been removed", () => {
+  const rewards = computeLifelineRewards(input(), 7);
+  assert.ok(!rewards.some((r) => r.id === "steady-hand"));
+});
+
+test("every resilience band is reachable, including resilient at 100", () => {
+  const best = computeResilienceScore(
+    input({
+      policy: policy({
+        guardians: [{ address: "a" }, { address: "b" }, { address: "c" }, { address: "d" }],
+        threshold: 3,
+        delaySeconds: 30 * 24 * 60 * 60,
+      }),
+      policyUpdatedAt: 0,
+    }),
+  );
+  assert.equal(best.score, 100);
+  assert.equal(best.band, "resilient");
+});
+
+test("a catastrophic configuration lands in the critical band", () => {
+  const worst = computeResilienceScore(
+    input({
+      policy: policy({ guardians: [], threshold: 0, delaySeconds: 0 }),
+      hasActiveRequest: true,
+      vaultFundedBeyondRent: false,
+      policyUpdatedAt: 0,
+    }),
+  );
+  assert.equal(worst.band, "critical");
+  assert.ok(worst.score < 30);
+});
+
+test("a threshold at or above the guardian count is flagged as unusable", () => {
+  const result = computeResilienceScore(
+    input({
+      policy: policy({
+        guardians: [{ address: "a" }, { address: "b" }, { address: "c" }, { address: "d" }],
+        threshold: 4,
+        delaySeconds: 7 * 24 * 60 * 60,
+      }),
+    }),
+  );
+  const guardians = result.factors.find((f) => f.id === "guardians");
+  assert.ok(guardians);
+  assert.ok(guardians.impact < 0, "a set that tolerates zero key losses must score negatively");
 });

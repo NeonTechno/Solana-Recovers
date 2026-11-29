@@ -225,6 +225,11 @@ export function createMockConnection(state: MockState): Connection {
 
   return {
     getAccountInfo: accountInfo,
+    getMultipleAccountsInfo: async (keys: PublicKey[]) => {
+      if (state.offline) throw new Error("RPC offline");
+      return keys.map((key) => state.accounts.get(key.toBase58()) ?? null);
+    },
+    getMinimumBalanceForRentExemption: async () => 890_880,
     getBalance: async (key: PublicKey) => {
       if (state.offline) throw new Error("RPC offline");
       const account = state.accounts.get(key.toBase58());

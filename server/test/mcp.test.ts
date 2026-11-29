@@ -64,7 +64,7 @@ function parse(result: { content: Array<{ text: string }> }): unknown {
   return JSON.parse(result.content[0].text);
 }
 
-test("the gateway advertises exactly the eight documented tools", () => {
+test("the gateway advertises exactly the ten documented tools", () => {
   const names = TOOLS.map((t) => t.name).sort();
   assert.deepEqual(names, [
     "rekey_get_activity",
@@ -72,9 +72,11 @@ test("the gateway advertises exactly the eight documented tools", () => {
     "rekey_get_recovery_request",
     "rekey_get_resilience_score",
     "rekey_get_rewards",
+    "rekey_get_service_readiness",
     "rekey_get_wallet",
     "rekey_get_wallet_health",
     "rekey_list_guardians",
+    "rekey_preflight_action",
   ]);
   for (const tool of TOOLS) {
     assert.ok(tool.description.length > 0, `${tool.name} needs a description`);
@@ -101,7 +103,7 @@ test("every tool declares a JSON schema with a required address where relevant",
       required?: string[];
     };
     assert.equal(schema.type, "object");
-    if (tool.name !== "rekey_get_health") {
+    if (tool.name !== "rekey_get_health" && tool.name !== "rekey_get_service_readiness") {
       assert.ok(schema.required?.includes("address"), `${tool.name} needs address`);
     }
   }
@@ -274,4 +276,36 @@ test("a missing required argument returns invalid_argument", async () => {
   assert.equal(result.isError, true);
   const body = parse(result) as { error: { code: string } };
   assert.equal(body.error.code, "invalid_argument");
+test("rekey_preflight_action returns an advisoryOnly plan and signs nothing", async () => {
+  const { mcp, state } = makeServer();
+  const { walletConfig } = installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A, GUARDIAN_B, GUARDIAN_C],
+    threshold: 2,
+    delaySeconds: 3600,
+    nextNonce: 1,
+  });
+  installRequest(state, walletConfig, { nonce: 0, status: "Pending" });
+
+  const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_preflight_action", {
+    address: OWNER.toBase58(),
+    action: "approve",
+    nonce: 0,
+    actor: GUARDIAN_A.toBase58(),
+  });
+  if (result.isError) assert.fail(result.content[0].text);
+  const body = parse(result) as { advisoryOnly: boolean; requiresSignatureFrom: string; mode: string };
+  assert.equal(body.advisoryOnly, true);
+  assert.equal(body.mode, "live");
+  assert.equal(body.requiresSignatureFrom, GUARDIAN_A.toBase58());
+});
+
+test("rekey_get_service_readiness reports program deployment state", async () => {
+  const { mcp } = makeServer();
+  const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_get_service_readiness", {});
+  const body = parse(result) as { rpcReachable: boolean; programDeployed: boolean; cluster: string };
+  assert.equal(body.rpcReachable, true);
+  assert.equal(typeof body.programDeployed, "boolean");
+  assert.equal(body.cluster, "devnet");
+});
 });
