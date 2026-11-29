@@ -67,6 +67,36 @@ export interface ActivityEvent {
   data: Record<string, string | number>;
 }
 
+
+export interface WalletRiskFinding {
+  id: string;
+  severity: "high" | "medium" | "low";
+  category: "token_authority" | "account_closure" | "possible_spam_token" | "unrecognized_program" | "web_report" | "failed_transaction";
+  title: string;
+  detail: string;
+  signature?: string;
+  mint?: string;
+  programId?: string;
+  sourceUrl?: string;
+}
+
+export interface WalletRiskReport {
+  address: string;
+  scannedAt: number;
+  scannedTransactions: number;
+  signaturesChecked: number;
+  riskLevel: "high" | "medium" | "low" | "no_obvious_signals";
+  findings: WalletRiskFinding[];
+  unknownPrograms: string[];
+  externalIntel: {
+    available: boolean;
+    reason?: "not_configured" | "search_failed" | "no_unrecognized_programs";
+    reports: Array<{ title: string; url: string; description: string; programIds: string[] }>;
+    advisoryOnly: true;
+  };
+  note: string;
+}
+
 export interface ResilienceScore {
   score: number;
   band: "critical" | "weak" | "fair" | "strong" | "resilient";
