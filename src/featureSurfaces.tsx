@@ -305,7 +305,7 @@ function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProp
         <div className="surface-toolbar"><ApiBadge status={apiStatus} /><button className="text-action" type="button" onClick={resource.retry} disabled={resource.loading} aria-busy={resource.loading}><RefreshCw size={14} aria-hidden="true" /> Refresh events</button></div>
         <WalletContextNote onNavigate={onNavigate} />
         <WalletRiskScanner address={address} />
-        {resource.loading && <SkeletonList />
+        {resource.loading && <SkeletonList />}
         {resource.error && resource.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} />}
         {resource.error && resource.errorCode !== "wallet_not_found" && <ResourceError error={resource.error} retry={resource.retry} />}
         {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
