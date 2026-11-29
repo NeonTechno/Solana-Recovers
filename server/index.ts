@@ -78,6 +78,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   const rateLimits: Array<{ path: string | null; max: number; windowMs: number }> = [
     { path: "/api/ai/assist", max: config.rateLimitAiPerMinute, windowMs: 60_000 },
     { path: "/api/recovery/plan", max: config.rateLimitPlanPerMinute, windowMs: 60_000 },
+    { path: "/api/wallet/:address/risk", max: 6, windowMs: 60_000 },
     { path: "/mcp", max: Math.min(config.rateLimitPerMinute, 60), windowMs: 60_000 },
     { path: null, max: config.rateLimitPerMinute, windowMs: 60_000 },
   ];
@@ -85,8 +86,11 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   app.addHook("onRequest", async (request, reply) => {
     const routePath = request.url.split("?")[0];
     const limit =
-      rateLimits.find((r) => r.path !== null && r.path === routePath) ??
-      rateLimits[rateLimits.length - 1];
+      rateLimits.find((r) =>
+        r.path !== null &&
+        (r.path === routePath ||
+          (r.path === "/api/wallet/:address/risk" && /^\\/api\\/wallet\\/[^/]+\\/risk$/.test(routePath)))
+      ) ?? rateLimits[rateLimits.length - 1];
     const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
     const now = Date.now();
     if (rateBuckets.size > 10_000) {
