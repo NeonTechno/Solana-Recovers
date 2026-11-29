@@ -333,12 +333,14 @@ test("rekey_propose_transaction returns an unsigned advisory proposal", async ()
     advisoryOnly: boolean;
     requiresSignatureFrom: string;
     mode: string;
-    transaction: unknown;
+    accounts: { recoveryRequest: string };
+    args: { nonce: number };
   };
   assert.equal(body.advisoryOnly, true);
   assert.equal(body.mode, "live");
   assert.equal(body.requiresSignatureFrom, GUARDIAN_A.toBase58());
-  assert.ok(body.transaction);
+  assert.ok(body.accounts.recoveryRequest);
+  assert.equal(body.args.nonce, 0);
 });
 
 test("rekey_get_service_readiness reports program deployment state", async () => {
