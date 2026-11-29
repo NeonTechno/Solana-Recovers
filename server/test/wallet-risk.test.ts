@@ -45,7 +45,7 @@ test("wallet scan is read-only and explicitly reports when Firecrawl is not conf
   assert.equal(report.scannedTransactions, 1);
   assert.equal(report.externalIntel.available, false);
   assert.equal(report.externalIntel.reason, "not_configured");
-  assert.ok(report.unknownPrograms.includes(programId.toBase58()));
+  assert.ok(report.unknownPrograms.includes(programId));
   assert.equal(report.findings.some(finding => finding.category === "web_report"), false);
   assert.match(report.note, /does not sign or submit/i);
 });
