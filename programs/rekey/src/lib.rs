@@ -185,6 +185,19 @@ pub mod rekey_program {
         Ok(())
     }
 
+    /// Close a terminal recovery request and refund its rent to the current wallet owner.
+    pub fn close_recovery_request(ctx: Context<CloseRecoveryRequest>) -> Result<()> {
+        let request = &ctx.accounts.recovery_request;
+        close_recovery_transition(request)?;
+
+        emit!(RecoveryRequestClosed {
+            wallet: request.wallet_config,
+            request: request.key(),
+            rent_refunded_to: ctx.accounts.owner.key(),
+        });
+        Ok(())
+    }
+
     pub fn withdraw_sol(ctx: Context<WithdrawSol>, amount: u64) -> Result<()> {
         require!(amount > 0, RecoveryError::InvalidAmount);
         require!(
@@ -343,6 +356,16 @@ fn expire_recovery_transition(request: &mut RecoveryRequest, now: i64) -> Result
     require!(now > request.expires_at, RecoveryError::RecoveryNotExpired);
 
     request.status = RecoveryStatus::Expired;
+    Ok(())
+}
+
+fn close_recovery_transition(request: &RecoveryRequest) -> Result<()> {
+    require!(
+        request.status == RecoveryStatus::Cancelled
+            || request.status == RecoveryStatus::Executed
+            || request.status == RecoveryStatus::Expired,
+        RecoveryError::InvalidRecoveryState
+    );
     Ok(())
 }
 
@@ -508,6 +531,30 @@ pub struct ExpireRecovery<'info> {
 }
 
 #[derive(Accounts)]
+pub struct CloseRecoveryRequest<'info> {
+    #[account(
+        seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
+        bump = wallet_config.bump,
+        constraint = wallet_config.owner == owner.key() @ RecoveryError::Unauthorized
+    )]
+    pub wallet_config: Account<'info, WalletConfig>,
+    #[account(
+        mut,
+        close = owner,
+        seeds = [
+            b"recovery",
+            wallet_config.key().as_ref(),
+            &recovery_request.nonce.to_le_bytes()
+        ],
+        bump = recovery_request.bump,
+        has_one = wallet_config
+    )]
+    pub recovery_request: Account<'info, RecoveryRequest>,
+    #[account(mut)]
+    pub owner: Signer<'info>,
+}
+
+#[derive(Accounts)]
 pub struct WithdrawSol<'info> {
     #[account(
         seeds = [b"wallet", wallet_config.initial_owner.as_ref()],
@@ -635,6 +682,13 @@ pub struct RecoveryExecuted {
 pub struct RecoveryExpired {
     pub wallet: Pubkey,
     pub request: Pubkey,
+}
+
+#[event]
+pub struct RecoveryRequestClosed {
+    pub wallet: Pubkey,
+    pub request: Pubkey,
+    pub rent_refunded_to: Pubkey,
 }
 
 #[event]
@@ -917,6 +971,26 @@ mod tests {
         assert!(expire_recovery_transition(&mut request, expires_at + 1).is_ok());
         assert_eq!(request.status, RecoveryStatus::Expired);
         assert!(expire_recovery_transition(&mut request, expires_at + 2).is_err());
+    }
+
+    #[test]
+    fn only_terminal_recovery_requests_can_be_closed() {
+        let wallet = wallet_config();
+        let mut request = recovery_request(&wallet);
+
+        for status in [RecoveryStatus::Pending, RecoveryStatus::Approved] {
+            request.status = status;
+            assert!(close_recovery_transition(&request).is_err());
+        }
+
+        for status in [
+            RecoveryStatus::Cancelled,
+            RecoveryStatus::Executed,
+            RecoveryStatus::Expired,
+        ] {
+            request.status = status;
+            assert!(close_recovery_transition(&request).is_ok());
+        }
     }
 
     #[test]
