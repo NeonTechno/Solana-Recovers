@@ -137,6 +137,7 @@ export const TOOLS = [
             "cancel",
             "execute",
             "expire",
+            "close_recovery_request",
             "withdraw_sol",
           ],
           description: "The program instruction to preflight.",
@@ -171,6 +172,7 @@ export const TOOLS = [
             "cancel",
             "execute",
             "expire",
+            "close_recovery_request",
             "withdraw_sol",
           ],
           description: "The program instruction to propose.",
@@ -325,6 +327,7 @@ export async function dispatch(
         "cancel",
         "execute",
         "expire",
+        "close_recovery_request",
         "withdraw_sol",
       ];
       if (!allowed.includes(action as RecoveryAction)) {
