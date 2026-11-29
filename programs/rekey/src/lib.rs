@@ -998,15 +998,23 @@ mod tests {
         let mut cancellable = recovery_request(&wallet);
         cancellable.status = RecoveryStatus::Approved;
         let cancellable_execute_after = cancellable.execute_after;
-        assert!(
-            cancel_recovery_transition(&mut wallet_config(), &mut cancellable, cancellable_execute_after - 1).is_ok()
-        );
+        assert!(cancel_recovery_transition(
+            &mut wallet_config(),
+            &mut cancellable,
+            cancellable_execute_after - 1
+        )
+        .is_ok());
         assert_eq!(cancellable.status, RecoveryStatus::Cancelled);
 
         let mut elapsed = recovery_request(&wallet);
         elapsed.status = RecoveryStatus::Approved;
         let elapsed_execute_after = elapsed.execute_after;
-        assert!(cancel_recovery_transition(&mut wallet_config(), &mut elapsed, elapsed_execute_after).is_err());
+        assert!(cancel_recovery_transition(
+            &mut wallet_config(),
+            &mut elapsed,
+            elapsed_execute_after
+        )
+        .is_err());
         assert_eq!(elapsed.status, RecoveryStatus::Approved);
     }
 
@@ -1037,7 +1045,8 @@ mod tests {
     fn terminal_transitions_release_the_active_recovery_slot() {
         let mut wallet = wallet_config();
         let mut cancelled = recovery_request(&wallet);
-        cancel_recovery_transition(&mut wallet, &mut cancelled, cancelled.execute_after - 1).unwrap();
+        cancel_recovery_transition(&mut wallet, &mut cancelled, cancelled.execute_after - 1)
+            .unwrap();
         assert_eq!(wallet.active_recovery_nonce, None);
 
         let mut wallet = wallet_config();
