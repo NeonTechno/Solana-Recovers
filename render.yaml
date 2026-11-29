@@ -34,5 +34,3 @@ services:
         value: https://rekey-api-production.onrender.com
       - key: VITE_WALLETCONNECT_PROJECT_ID
         sync: false
-      - key: VITE_PASSKEYS_APP_ID
-        sync: false
