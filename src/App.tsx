@@ -274,7 +274,7 @@ function App() {
 
           {!connected && <section className="connect-banner">
             <div className="connect-art"><Wallet size={23}/></div>
-            <div><strong>Connect your Solana wallet</strong><p>Connect Phantom or Solflare on Devnet to see your address and live SOL balance.</p></div>
+            <div><strong>Connect your Solana wallet</strong><p>Connect Phantom, Solflare, or a WalletConnect-compatible Solana wallet on Devnet. Rainbow currently does not support Solana signing.</p></div>
             <WalletMultiButton className="wallet-connect-button connect-cta"/>
           </section>}
 
