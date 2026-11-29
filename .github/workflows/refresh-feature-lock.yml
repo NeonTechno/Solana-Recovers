@@ -7,6 +7,7 @@ on:
     paths:
       - package.json
       - package-lock.json
+      - .github/workflows/refresh-feature-lock.yml
 
 permissions:
   contents: write
