@@ -283,15 +283,6 @@ body {
   background: transparent;
 }
 
-.ascii-field {
-  position: fixed;
-  z-index: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
 .main-area {
   position: relative;
   z-index: 1;
@@ -2535,12 +2526,6 @@ a {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ascii-field {
-    display: none;
-  }
-}
-
 /* ===========================================================================
    Terminal redesign — premium fintech × security terminal.
    Neutral graphite surfaces. Lime is a controlled interaction accent.
@@ -2609,22 +2594,6 @@ a {
 .rk-hero-brand-mark img { display: block; width: 68%; height: 68%; object-fit: contain; border-radius: 18px; }
 .rk-hero-art-label { color: var(--muted); font: 500 9px/1.4 var(--font-mono); letter-spacing: .14em; text-align: center; }
 
-/* --- ASCII visual system --- */
-.ascii-art {
-  margin: 0;
-  font: 400 12px/1.5 var(--font-mono);
-  color: var(--muted);
-  white-space: pre;
-  overflow-x: auto;
-  font-variant-ligatures: none;
-  text-rendering: optimizeLegibility;
-}
-.ascii-status { font-size: 11.5px; }
-.ascii-mark { font-size: 13px; line-height: 1.3; color: var(--muted); }
-.ascii-glyph { font-size: 11px; line-height: 1.35; color: var(--muted); transition: color var(--duration-base) var(--ease-out); }
-.quest-card:hover .ascii-glyph, .quest-card:focus-visible .ascii-glyph { color: var(--accent); }
-.setup-mark { flex: 0 0 auto; font-size: 24px; line-height: 1.3; color: var(--accent); }
-
 /* --- Mission deck: neutral technical cards --- */
 .quest-deck {
   position: relative;
@@ -2660,8 +2629,8 @@ a {
   box-shadow: var(--shadow-2);
 }
 .quest-card:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.quest-card-art { display: grid; height: 96px; place-items: center; margin: 0 0 6px; }
-.quest-card-art .ascii-art { font-size: 12.5px; }
+.quest-card:hover .quest-card-art, .quest-card:focus-visible .quest-card-art { color: var(--accent); border-color: var(--accent-border); }
+.quest-card-art { display: grid; width: 54px; height: 54px; place-items: center; margin: 0 0 18px; border: 1px solid var(--border); border-radius: 14px; color: var(--accent-secondary); background: var(--surface-raised); }
 .quest-card-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font: 500 9px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
 .quest-open { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
 .quest-card strong { position: relative; z-index: 1; font: 600 14px var(--font-heading); letter-spacing: -.02em; }
@@ -2684,7 +2653,6 @@ a {
 .section-grid .recovery-panel, .section-grid .wallet-panel { background: var(--surface); }
 .feature-row, .quick-action { transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
 .quick-action:hover { transform: translateX(3px); background: var(--surface-hover); }
-.ascii-field { opacity: .45; mix-blend-mode: screen; }
 
 /* --- Editorial page headings: solid type, no shimmer --- */
 .page-heading h1 {
@@ -2713,21 +2681,6 @@ a {
   transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
 }
 .secondary-button:hover { border-color: var(--muted); background: var(--surface-hover); }
-
-/* --- Desktop-only cursor aura: restrained lime ring --- */
-@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
-  body, button, a, input { cursor: none; }
-  .cursor-halo {
-    position: fixed; top: 0; left: 0; z-index: 9999; width: 26px; height: 26px;
-    border: 1px solid rgb(215 255 100 / 55%); border-radius: 50%; pointer-events: none; opacity: 1;
-    transform: translate3d(-100px, -100px, 0);
-    transition: width .16s ease, height .16s ease, border-color .16s ease, background .16s ease, opacity .18s ease;
-  }
-  .cursor-halo::before { position: absolute; inset: 5px; border: 1px solid rgb(215 255 100 / 30%); border-radius: 50%; content: ""; }
-  .cursor-halo span { position: absolute; top: 50%; left: 50%; width: 3px; height: 3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px rgb(215 255 100 / 50%); transform: translate(-50%, -50%); }
-  .cursor-halo-active { width: 42px; height: 42px; border-color: rgb(215 255 100 / 80%); background: rgb(215 255 100 / 6%); }
-  .cursor-halo-pressed { width: 18px; height: 18px; background: rgb(215 255 100 / 14%); }
-}
 
 /* --- Network intel (Firecrawl) card --- */
 .intel-card {
@@ -2877,4 +2830,29 @@ input:focus-visible,
   .intel-dot { animation: none !important; }
   .intel-spinning { animation: none; }
   .ascii-glyph { transition: none; }
+}
+
+.empty-icon-mark { display: block; color: var(--accent-secondary); }
+.tour-guide {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 16px; margin: 0 0 22px; padding: 16px 18px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+  background: linear-gradient(110deg, var(--surface-raised), var(--surface));
+  box-shadow: var(--shadow-1);
+}
+.tour-guide-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 12px; color: var(--accent); background: var(--accent-dim); }
+.tour-guide-copy { min-width: 0; }
+.tour-guide-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; color: var(--muted); font: 500 9px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
+.tour-guide-copy strong { display: block; color: var(--foreground); font: 600 14px var(--font-heading); }
+.tour-guide-copy p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.tour-guide-actions { display: flex; align-items: center; gap: 8px; }
+.tour-guide-actions button { white-space: nowrap; }
+.tour-guide-progress { display: flex; gap: 4px; margin-top: 10px; }
+.tour-guide-progress span { width: 22px; height: 3px; border-radius: 4px; background: var(--border-strong); }
+.tour-guide-progress span.active { background: var(--accent); }
+.tour-help-button { color: var(--muted-strong); }
+@media(max-width:760px) {
+  .tour-guide { grid-template-columns: auto minmax(0,1fr); gap: 12px; padding: 14px; }
+  .tour-guide-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .tour-guide-actions .secondary-button { padding: 9px 11px; }
 }
