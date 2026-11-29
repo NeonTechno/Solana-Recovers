@@ -1,7 +1,5 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { createWallet } from "@passkeys/core";
-import { WalletProvider as PasskeysWalletProvider, WalletWidget as PasskeysWalletWidget } from "@passkeys/react";
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
@@ -17,11 +15,6 @@ import "./brand.css";
 const network = WalletAdapterNetwork.Devnet;
 const endpoint = clusterApiUrl(network);
 const walletConnectProjectId = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID?.trim();
-const passkeysAppId = import.meta.env.VITE_PASSKEYS_APP_ID?.trim();
-const passkeysWallet = createWallet({
-  ...(passkeysAppId ? { appId: passkeysAppId } : {}),
-  providers: { solana: true },
-});
 const wallets = [
   new PhantomWalletAdapter(),
   new SolflareWalletAdapter({ network }),
@@ -44,15 +37,12 @@ const wallets = [
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <PasskeysWalletProvider wallet={passkeysWallet}>
     <ConnectionProvider endpoint={endpoint}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
-          <PasskeysWalletWidget />
           <App />
         </WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>
-    </PasskeysWalletProvider>
   </React.StrictMode>
 );
