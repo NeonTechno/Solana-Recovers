@@ -61,7 +61,6 @@ pub mod rekey_program {
         )?;
 
         let wallet = &mut ctx.accounts.wallet_config;
-        ensure_no_active_recovery(wallet)?;
         wallet.guardians = guardians;
         wallet.threshold = threshold;
         wallet.delay_seconds = delay_seconds;
@@ -365,7 +364,10 @@ fn cancel_recovery_transition(
         request.status == RecoveryStatus::Pending || request.status == RecoveryStatus::Approved,
         RecoveryError::InvalidRecoveryState
     );
-    require!(now < request.execute_after, RecoveryError::TimelockElapsed);
+    require!(
+        now < request.execute_after || request.policy_version != wallet.policy_version,
+        RecoveryError::TimelockElapsed
+    );
 
     request.status = RecoveryStatus::Cancelled;
     wallet.active_recovery_nonce = None;
