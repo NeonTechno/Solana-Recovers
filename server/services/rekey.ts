@@ -95,6 +95,7 @@ export function toWalletSummary(
       delaySeconds: config.delaySeconds,
       policyVersion: config.policyVersion,
       nextNonce: config.nextNonce,
+      activeRecoveryNonce: config.activeRecoveryNonce,
     },
     vaultBalanceLamports,
     programId: PROGRAM_ID.toBase58(),
@@ -607,15 +608,18 @@ export class RekeyService {
             409,
           );
         }
-        // Conflicting recovery requests: warn when an ACTIVE request already
-        // exists. The program decides at execution time whether it accepts a
-        // second request; this preflight only surfaces the conflict honestly.
-        const activeRequest = liveBundle.requests.find(
-          (r) => r.status === "Pending" || r.status === "Approved",
-        );
-        if (activeRequest) {
-          warnings.push(
-            `A recovery request (nonce ${activeRequest.nonce}, status ${activeRequest.status}) is already active. Initiating another may conflict with it — the program enforces the actual rule.`,
+        if (liveConfig.guardians.some((guardian) => guardian.equals(newOwner))) {
+          throw new RekeyError(
+            "owner_is_guardian",
+            "The proposed new owner is a registered guardian. Choose a different owner or update the guardian policy first.",
+            409,
+          );
+        }
+        if (liveConfig.activeRecoveryNonce !== null) {
+          throw new RekeyError(
+            "recovery_already_active",
+            "Recovery request nonce " + liveConfig.activeRecoveryNonce + " is still active. Cancel it, execute it, or let it expire before starting another.",
+            409,
           );
         }
         warnings.push(
