@@ -71,10 +71,9 @@ The largest remaining protocol risk is **recovery-request flooding and supersess
 
 ## Required next gates
 
-1. Confirm the RKY-001 and RKY-005 remediations pass CI.
-2. Add SVM-level instruction/account-constraint tests (RKY-002).
-3. Run property/fuzz tests for policy, nonce, time and account-size boundaries.
-5. Verify actual Devnet program ID, deployment, upgrade authority and build checksum.
-6. Obtain an independent audit before any real-value use.
+1. Add SVM-level instruction/account-constraint tests (RKY-002), including real account serialization and rent behavior.
+2. Run property/fuzz tests for policy, nonce, time and account-size boundaries.
+3. Verify the actual Devnet program ID, deployment, upgrade authority and build checksum.
+4. Obtain an independent audit before any real-value use.
 
-**Conclusion:** the branch contains targeted fixes for the two source-level issues above, but it is not yet verified until CI passes. It still needs SVM-level instruction tests and an independent audit. Not ready for Mainnet or real funds.
+**Conclusion:** the targeted request-supersession and decoder issues are remediated in this branch; CI (including 164 API/MCP/AI tests, frontend build, Rust checks) and the SBF build pass. The program still lacks SVM-level instruction/account-constraint tests and an independent audit, and it is not deployed to Devnet. Not ready for Mainnet or real funds.
