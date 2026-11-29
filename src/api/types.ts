@@ -92,7 +92,7 @@ export interface WalletRiskReport {
   unknownPrograms: string[];
   externalIntel: {
     available: boolean;
-    reason?: "not_configured" | "search_failed" | "no_unrecognized_programs";
+    reason?: "not_configured" | "search_failed" | "no_unrecognized_programs" | "rate_limited";
     reports: Array<{ title: string; url: string; description: string; programIds: string[] }>;
     advisoryOnly: true;
   };
