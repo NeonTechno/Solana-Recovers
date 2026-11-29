@@ -56,6 +56,12 @@ function pick(...values: Array<string | undefined>): string | undefined {
   return undefined;
 }
 
+function normalizeBaseUrl(url: string): string {
+  return url
+    .replace(/\/+$/, "")
+    .replace(/\/chat\/completions$/i, "");
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const rawCluster = (env.REKEY_ENV ?? "devnet").toLowerCase();
   const cluster: Cluster =
@@ -64,45 +70,55 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const defaultRpc =
     cluster === "localnet" ? "http://127.0.0.1:8899" : "https://api.devnet.solana.com";
 
-  const baseUrl = pick(
-    env.AI_BASE_URL,
-    env.NVIDIA_BASE_URL,
-    env.NVIDIA_NIM_API_BASE,
-    env.INVOKE_URL,
-    "https://integrate.api.nvidia.com/v1",
-  )!;
+  // NVIDIA NIM hosts chat models from many vendors under one base URL and key,
+  // so fallback entries prefer the NVIDIA endpoint unless explicitly overridden.
+  const nimBaseUrl = pick(env.NVIDIA_BASE_URL, env.NVIDIA_NIM_API_BASE) ?? "";
+  const nimApiKey = pick(env.NVIDIA_API_KEY, env.NVIDIA_API_KEY1) ?? "";
+  const baseUrl = normalizeBaseUrl(
+    pick(
+      env.AI_BASE_URL,
+      nimBaseUrl,
+      env.INVOKE_URL,
+      "https://integrate.api.nvidia.com/v1",
+    )!,
+  );
 
-  const apiKey = pick(env.AI_API_KEY, env.NVIDIA_API_KEY, env.NVIDIA_API_KEY1) ?? "";
-  const model = pick(env.AI_MODEL, env.NVIDIA_SAFETY_MODEL, "mistralai/mistral-large-4-1t-a52b")!;
+  const apiKey = pick(env.AI_API_KEY, nimApiKey) ?? "";
+  const model = pick(env.AI_MODEL, env.MISTRAL_MODEL, env.NVIDIA_SAFETY_MODEL, "mistralai/mistral-large-4-1t-a52b")!;
 
-  const fallbackKey = pick(env.MISTRAL_API_KEY, env.MINIMAX_API_KEY, env.KIMI_API_KEY, env.AI_API_KEY, env.NVIDIA_API_KEY1, env.NVIDIA_API_KEY) ?? "";
+  const fallbackKey = pick(env.MISTRAL_API_KEY, env.MINIMAX_API_KEY, env.KIMI_API_KEY, nimApiKey, env.AI_API_KEY) ?? "";
   const providers = [
     { name: "primary", baseUrl, apiKey, model },
     ...(pick(env.MISTRAL_MODEL)
       ? [{
           name: "mistral",
-          baseUrl: pick(env.MISTRAL_BASE_URL, "https://api.mistral.ai/v1")!,
-          apiKey: fallbackKey,
+          baseUrl: normalizeBaseUrl(pick(env.MISTRAL_BASE_URL, nimBaseUrl, "https://api.mistral.ai/v1")!),
+          apiKey: pick(env.MISTRAL_API_KEY, fallbackKey) ?? "",
           model: pick(env.MISTRAL_MODEL)!,
         }]
       : []),
     ...(pick(env.MINIMAX_MODEL)
       ? [{
           name: "minimax",
-          baseUrl: pick(env.MINIMAX_BASE_URL, "https://api.minimax.chat/v1")!,
-          apiKey: fallbackKey,
+          baseUrl: normalizeBaseUrl(pick(env.MINIMAX_BASE_URL, nimBaseUrl, "https://api.minimax.chat/v1")!),
+          apiKey: pick(env.MINIMAX_API_KEY, fallbackKey) ?? "",
           model: pick(env.MINIMAX_MODEL)!,
         }]
       : []),
     ...(pick(env.KIMI_MODEL)
       ? [{
           name: "kimi",
-          baseUrl: pick(env.KIMI_BASE_URL, "https://api.moonshot.cn/v1")!,
-          apiKey: fallbackKey,
+          baseUrl: normalizeBaseUrl(pick(env.KIMI_BASE_URL, nimBaseUrl, "https://api.moonshot.cn/v1")!),
+          apiKey: pick(env.KIMI_API_KEY, fallbackKey) ?? "",
           model: pick(env.KIMI_MODEL)!,
         }]
       : []),
-  ].filter((provider) => provider.apiKey.length > 0);
+  ]
+    .filter((provider) => provider.apiKey.length > 0)
+    .filter(
+      (provider, index, all) =>
+        all.findIndex((other) => other.baseUrl === provider.baseUrl && other.model === provider.model) === index,
+    );
 
   return {
     cluster,

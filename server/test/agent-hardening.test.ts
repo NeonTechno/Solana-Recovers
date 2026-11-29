@@ -441,3 +441,42 @@ test("AI: an empty provider chain degrades with missing_key, never throws", asyn
   assert.equal(outcome.degraded, true);
   assert.equal(outcome.reason, "missing_key");
 });
+
+// ------------------------------------------------- Render env var mapping
+
+test("AI config: NVIDIA NIM env vars produce a single-endpoint chain with chat model and no duplicate entries", () => {
+  const config = loadConfig({
+    REKEY_ENV: "devnet",
+    NVIDIA_BASE_URL: "https://integrate.api.nvidia.com/v1",
+    NVIDIA_API_KEY: "nvapi-test",
+    NVIDIA_SAFETY_MODEL: "nvidia/nemotron-content-safety",
+    MISTRAL_MODEL: "mistralai/mistral-large",
+    MINIMAX_MODEL: "minimaxai/minimax-flash",
+    KIMI_MODEL: "moonshotai/kimi-pro",
+    INVOKE_URL: "https://integrate.api.nvidia.com/v1/chat/completions",
+  } as NodeJS.ProcessEnv);
+
+  assert.equal(config.ai.configured, true);
+  assert.equal(config.ai.baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.equal(config.ai.model, "mistralai/mistral-large");
+  assert.equal(config.ai.providers.length, 3);
+  for (const provider of config.ai.providers) {
+    assert.equal(provider.baseUrl, "https://integrate.api.nvidia.com/v1");
+    assert.equal(provider.apiKey, "nvapi-test");
+  }
+  assert.deepEqual(
+    config.ai.providers.map((provider) => provider.model),
+    ["mistralai/mistral-large", "minimaxai/minimax-flash", "moonshotai/kimi-pro"],
+  );
+});
+
+test("AI config: a full INVOKE_URL path is normalized to a base URL", () => {
+  const config = loadConfig({
+    REKEY_ENV: "devnet",
+    INVOKE_URL: "https://integrate.api.nvidia.com/v1/chat/completions",
+    NVIDIA_API_KEY1: "nvapi-test-2",
+  } as NodeJS.ProcessEnv);
+  assert.equal(config.ai.baseUrl, "https://integrate.api.nvidia.com/v1");
+  assert.equal(config.ai.configured, true);
+  assert.equal(config.ai.providers[0].apiKey, "nvapi-test-2");
+});
