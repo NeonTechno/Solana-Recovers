@@ -30,7 +30,7 @@ import type {
   RecoveryRequestView,
   RewardsResponse,
 } from "./api/types";
-import { AsciiMark, AsciiTimeline, type TimelineStage } from "./ascii/AsciiArt";
+import { AsciiMark } from "./ascii/AsciiArt";
 import { buildRecoveryInstruction } from "./security/recoveryTransaction";
 import { simulateSignedTransaction, type SimulationReview } from "./security/transactionSimulation";
 
@@ -100,40 +100,6 @@ function ApiBadge({ status }: { status: ApiStatus }) {
   return <span className={`api-mode-badge api-${status}`}>{status === "online" ? "API CONNECTED" : status === "checking" ? "CHECKING API" : "API OFFLINE"}</span>;
 }
 
-function requestLifecycleStages(request: RecoveryRequestView): TimelineStage[] {
-  if (request.status === "Cancelled") {
-    return [
-      { label: "INITIATED", state: "done" },
-      { label: "APPROVED", state: "pending" },
-      { label: "TIMELOCK", state: "pending" },
-      { label: "CANCELLED", state: "active" },
-    ];
-  }
-  if (request.status === "Expired") {
-    return [
-      { label: "INITIATED", state: "done" },
-      { label: "APPROVED", state: "pending" },
-      { label: "TIMELOCK", state: "pending" },
-      { label: "EXPIRED", state: "active" },
-    ];
-  }
-  if (request.status === "Executed") {
-    return [
-      { label: "INITIATED", state: "done" },
-      { label: "APPROVED", state: "done" },
-      { label: "TIMELOCK", state: "done" },
-      { label: "EXECUTED", state: "active" },
-    ];
-  }
-  const approved = request.status === "Approved";
-  const timelockDone = approved && Number.isFinite(request.secondsUntilExecutable) && request.secondsUntilExecutable <= 0;
-  return [
-    { label: "INITIATED", state: "done" },
-    { label: "APPROVED", state: approved ? "done" : "pending" },
-    { label: "TIMELOCK", state: timelockDone ? "done" : approved ? "active" : "pending" },
-    { label: "EXECUTED", state: "pending" },
-  ];
-}
 
 function AddressWithCopy({ address, label }: { address: string; label: string }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -667,7 +633,6 @@ function RecoveryRequestCard({
       <div className="request-owner-row"><span>Proposed new owner</span><AddressWithCopy address={request.newOwner} label="proposed new owner address" /></div>
       <div className="request-metrics"><div><span>Approvals</span><strong className="numeric-value">{request.approvals.length} / {request.threshold}</strong></div><div><span>Timelock</span><strong className="numeric-value">{formatCountdown(untilExecutable)}</strong></div><div><span>Expires</span><strong className="numeric-value">{expiryLabel}</strong></div></div>
       <div className="request-progress" role="progressbar" aria-label={`Guardian approvals for recovery request ${request.nonce}`} aria-valuemin={0} aria-valuemax={request.threshold} aria-valuenow={Math.min(request.threshold, request.approvals.length)}><span style={{ width: `${Math.min(100, Math.max(0, (request.approvals.length / Math.max(1, request.threshold)) * 100))}%` }} /></div>
-      <AsciiTimeline className="request-lifecycle" label={`Recovery request ${request.nonce} lifecycle: ${requestLifecycleStages(request).map(stage => `${stage.label} ${stage.state}`).join(", ")}`} stages={requestLifecycleStages(request)} />
       <div className="request-meta"><span>Created {formatTime(request.createdAt)}</span><span>Policy version {request.policyVersion}</span></div>
       {request.mode === "live" && active && <div className="request-actions">
         {request.status === "Pending" && untilExpiry >= 0 && !hasApproved && <button type="button" className="secondary-button" onClick={event => onAction("approve", request.nonce, event.currentTarget)} disabled={busy}>Approve request</button>}
