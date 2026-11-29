@@ -132,7 +132,7 @@ Status below describes repository evidence, not a claim that a production servic
 | Devnet deployment | Not verified; the configured program ID has no confirmed executable program account on Devnet. The matching program keypair and funded deploy authority must remain owner-controlled. |
 | Independent audit | Not completed. |
 
-The SOL vault is the only asset-vault path in the current program. SPL Token / Token-2022 support and WebAuthn passkey verification are future work. Guardian approvals in the current program use normal Solana transaction signatures.
+The program supports SOL vaults and terminal recovery-request closure with rent returned to the current owner. SPL Token / Token-2022 support and WebAuthn passkey verification are future work. Guardian approvals in the current program use normal Solana transaction signatures.
 
 ## Dapp infrastructure workflow
 
