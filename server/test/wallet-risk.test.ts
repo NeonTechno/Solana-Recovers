@@ -37,7 +37,8 @@ function connectionWith(instructions: unknown[] = [], tokenBalances?: { pre: unk
 
 test("wallet scan is read-only and explicitly reports when Firecrawl is not configured", async () => {
   resetWalletRiskCache();
-  const programId = UNKNOWN_PROGRAM;
+  const programId = UNKNOWN_PROGRAM.toBase58();
+  // Solana web3.js returns programId as a base58 string in parsed RPC data.
   const connection = connectionWith([{ programId, parsed: { type: "transfer", info: {} } }]);
   const report = await scanWalletHistory(connection, OWNER, 10, configWithKey());
   assert.equal(report.signaturesChecked, 1);
@@ -52,7 +53,7 @@ test("wallet scan is read-only and explicitly reports when Firecrawl is not conf
 test("wallet scan flags a token delegate approval as high priority", async () => {
   resetWalletRiskCache();
   const connection = connectionWith([{
-    programId: TOKEN_PROGRAM,
+    programId: TOKEN_PROGRAM.toBase58(),
     parsed: { type: "approve", info: { authority: OWNER.toBase58(), delegate: UNKNOWN_PROGRAM.toBase58(), amount: "1000" } },
   }]);
   const report = await scanWalletHistory(connection, OWNER, 10, configWithKey());
@@ -76,7 +77,7 @@ test("new token balance is described as a possible unsolicited token, not a conf
 test("Firecrawl enrichment only accepts HTTPS results with an exact program ID match", async () => {
   resetWalletRiskCache();
   const programId = UNKNOWN_PROGRAM.toBase58();
-  const connection = connectionWith([{ programId: UNKNOWN_PROGRAM, parsed: { type: "transfer", info: {} } }]);
+  const connection = connectionWith([{ programId: UNKNOWN_PROGRAM.toBase58(), parsed: { type: "transfer", info: {} } }]);
   let calls = 0;
   const fetchImpl = (async () => {
     calls += 1;
