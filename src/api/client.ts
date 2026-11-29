@@ -4,6 +4,7 @@ import type {
   ApiErrorBody,
   ApiHealth,
   AssistantIntent,
+  NetworkIntel,
   RecoveryAction,
   RecoveryPlan,
   RecoveryRequestView,
@@ -117,6 +118,10 @@ const walletPath = (address: string) => `/api/wallet/${encodeURIComponent(addres
 
 export function getHealth(signal?: AbortSignal): Promise<ApiHealth> {
   return requestJson<ApiHealth>("/api/health", { signal });
+}
+
+export function getNetworkIntel(signal?: AbortSignal): Promise<NetworkIntel> {
+  return requestJson<NetworkIntel>("/api/network/status", { signal });
 }
 
 export function getWalletSummary(address: string, signal?: AbortSignal): Promise<WalletSummary> {

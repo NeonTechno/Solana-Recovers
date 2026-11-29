@@ -13,6 +13,7 @@ import type { ApiErrorBody, RecoveryAction } from "../shared/types.ts";
 import { API_VERSION, assertMainnetBlocked, loadConfig, type ServerConfig } from "./config.ts";
 import { createConnection } from "./solana/read.ts";
 import { RekeyError, RekeyService } from "./services/rekey.ts";
+import { getNetworkIntel } from "./services/networkIntel.ts";
 import { callProvider, toReply, type AiIntent } from "./ai/assistant.ts";
 import { createLogger, describeError } from "./observability/logger.ts";
 import { incrementCounter, observeLatency, snapshotMetrics } from "./observability/metrics.ts";
@@ -276,6 +277,14 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   // user input beyond bounded labels (error codes, tool names, reasons).
   app.get("/api/metrics", async () => {
     return { ...snapshotMetrics(), time: Math.floor(Date.now() / 1000) };
+  });
+
+  // Firecrawl-powered advisory network status. Never protocol state: when the
+  // provider is unconfigured or unreachable this returns available:false
+  // instead of a fabricated status, and the route itself still succeeds.
+  app.get("/api/network/status", async () => {
+    const intel = await getNetworkIntel(config);
+    return { ...intel, cluster: config.cluster, time: Math.floor(Date.now() / 1000) };
   });
 
   // ---------------------------------------------------------------- wallet

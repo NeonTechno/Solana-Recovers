@@ -132,5 +132,17 @@ never logged.
 In-process counters and latency summaries (`server/observability/metrics.ts`)
 exposed at `GET /api/metrics`: `api_errors` (per code and 4xx/5xx),
 `rpc_failures`, `ai_provider_failures` (per reason), `mcp_tool_failures`
-(per code), request latency per route, and retry counters. Series are
-bounded to avoid unbounded memory growth.
+(per code), `firecrawl_failures` (per reason), request latency per route
+(including `firecrawl_scrape`), and retry counters. Series are bounded to
+avoid unbounded memory growth.
+
+## Firecrawl network intelligence
+
+`GET /api/network/status` and the `rekey_get_network_status` MCP tool return
+advisory third-party content scraped from the public Solana status page via
+Firecrawl. The feature never blocks on failure: without `FIRECRAWL_API_KEY`
+it returns `{ available: false, reason: "not_configured" }`; on scrape
+failure, HTTP errors, or unusable content it returns
+`{ available: false, reason: "scrape_failed" | "empty_result" }`. A status
+is only ever reported from actually retrieved content, marked
+`advisoryOnly: true`, and cached for 5 minutes to limit provider spend.
