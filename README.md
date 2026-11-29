@@ -126,7 +126,7 @@ Status below describes repository evidence, not a claim that a production servic
 | Application API | Fastify service reads Solana state and returns unsigned recovery plans. |
 | MCP | Twelve read-only tools over local stdio and hosted stateless Streamable HTTP at `POST /mcp`, including an explicit unsigned transaction-proposal tool. |
 | AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
-| Anchor program | First milestone instructions and native Rust unit tests are present in source. |
+| Anchor program | Nine instructions cover wallet initialization, policy updates, guardian recovery, SOL withdrawal and terminal-request rent reclamation; native Rust tests cover the core state transitions. |
 | SBF build | A dedicated GitHub Actions workflow builds the program on Linux and publishes a commit-pinned artifact from `main`; it does not deploy the program. |
 | Local-validator integration | Not yet covered by the current CI workflow; account-constraint and SVM integration tests remain required. |
 | Devnet deployment | Not verified; the configured program ID has no confirmed executable program account on Devnet. The matching program keypair and funded deploy authority must remain owner-controlled. |
