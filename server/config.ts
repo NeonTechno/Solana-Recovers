@@ -44,6 +44,19 @@ export interface ServerConfig {
     apiKey: string;
     configured: boolean;
   };
+  /**
+   * Postgres connection string for durable passkey credential storage.
+   * Empty means no durable store: passkey auth stays unavailable unless
+   * PASSKEY_MEMORY_STORE=1 is set explicitly (tests/local dev only).
+   */
+  databaseUrl: string;
+  passkey: {
+    rpId: string;
+    rpName: string;
+    allowedOrigins: string[];
+    sessionTtlSeconds: number;
+    challengeTtlSeconds: number;
+  };
   version: string;
 }
 
@@ -142,6 +155,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     firecrawl: {
       apiKey: pick(env.FIRECRAWL_API_KEY) ?? "",
       configured: (env.FIRECRAWL_API_KEY ?? "").trim().length > 0,
+    },
+    databaseUrl: pick(env.DATABASE_URL) ?? "",
+    passkey: {
+      rpId: pick(env.PASSKEY_RP_ID) ?? "",
+      rpName: pick(env.PASSKEY_RP_NAME, "ReKey")!,
+      allowedOrigins: (env.PASSKEY_ALLOWED_ORIGINS ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0),
+      sessionTtlSeconds: Number(pick(env.PASSKEY_SESSION_TTL_SECONDS, "43200")),
+      challengeTtlSeconds: Number(pick(env.PASSKEY_CHALLENGE_TTL_SECONDS, "120")),
     },
     version: API_VERSION,
   };
