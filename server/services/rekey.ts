@@ -7,6 +7,8 @@
  */
 
 import { Connection, PublicKey } from "@solana/web3.js";
+import type { ServerConfig } from "../config.ts";
+import { scanWalletHistory, type WalletRiskReport } from "./walletRisk.ts";
 import type {
   ActivityEvent,
   RecoveryAction,
@@ -863,6 +865,26 @@ export class RekeyService {
 
       default:
         throw new RekeyError("unknown_action", "Unknown recovery action.", 400);
+    }
+  }
+
+
+  /** Public wallet-history risk scan. Read-only; Firecrawl only enriches unknown program IDs. */
+  async scanWalletRisk(address: string, limit = 40, config: ServerConfig): Promise<WalletRiskReport> {
+    let owner: PublicKey;
+    try {
+      owner = new PublicKey(address);
+    } catch {
+      throw new RekeyError("invalid_address", "Not a valid Solana address.", 400);
+    }
+    try {
+      return await scanWalletHistory(this.connection, owner, limit, config);
+    } catch {
+      throw new RekeyError(
+        "rpc_unavailable",
+        "The Solana RPC could not complete the wallet risk scan. Try again shortly.",
+        503,
+      );
     }
   }
 
