@@ -36,7 +36,7 @@ Any future UI caller must obtain explicit user approval for wallet signing separ
 
 ## Dependency audit note
 
-The latest `npm install --no-package-lock --ignore-scripts` reported 15 moderate advisories among 566 packages; it did not report high or critical findings in its summary. The earlier npm audit recorded in the shared project review also found no available fix for the moderate transitive advisory chain, including `stream-json` and `uuid`, reached through Solana wallet packages. No `package-lock.json` was generated in this worktree, so reproduce advisory details after the integration owner publishes the lockfile. Reassess the wallet SDK stack before production use.
+The current repository contains root and server npm lockfiles. The current GitHub Actions workflow runs `npm audit --audit-level=high` for both dependency sets; the latest observed CI run passed those gates. This threshold does not mean the dependency tree is advisory-free: moderate findings may remain. Review the full audit output and upstream advisories when dependencies change, and reassess the Solana wallet SDK stack before production use. Prefer lockfile-based installs (`npm ci`) in every CI job for reproducibility.
 
 ## Threats and controls
 
