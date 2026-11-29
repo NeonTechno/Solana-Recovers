@@ -14,7 +14,7 @@ services:
     repo: https://github.com/NeonTechno/Solana-Recovers
     branch: main
     buildCommand: npm ci --include=dev && npm ci --prefix server --include=dev
-    startCommand: npm run start --prefix server
+    startCommand: node --experimental-strip-types server/index.ts
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
