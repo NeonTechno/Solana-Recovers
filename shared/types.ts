@@ -50,6 +50,7 @@ export interface WalletPolicy {
   delaySeconds: number;
   policyVersion: number;
   nextNonce: number;
+  activeRecoveryNonce?: number | null;
 }
 
 export interface WalletSummary {
