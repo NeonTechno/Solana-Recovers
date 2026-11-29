@@ -131,6 +131,30 @@ test("wallet risk API rejects invalid addresses and serves a valid read-only sca
   await app.close();
 });
 
+test("wallet risk API accepts a numeric limit query parameter", async () => {
+  const connection = {
+    getSignaturesForAddress: async () => [],
+    getParsedTransactions: async () => [],
+  } as unknown as Connection;
+  const app = await buildServer({ config: configWithKey(), connection });
+  const limited = await app.inject({
+    method: "GET",
+    url: "/api/wallet/" + OWNER.toBase58() + "/risk?limit=20",
+  });
+  assert.equal(limited.statusCode, 200);
+  const rejected = await app.inject({
+    method: "GET",
+    url: "/api/wallet/" + OWNER.toBase58() + "/risk?limit=abc",
+  });
+  assert.equal(rejected.statusCode, 400);
+  const outOfRange = await app.inject({
+    method: "GET",
+    url: "/api/wallet/" + OWNER.toBase58() + "/risk?limit=99",
+  });
+  assert.equal(outOfRange.statusCode, 400);
+  await app.close();
+});
+
 test("wallet scan reports partial data when RPC cannot parse every signature", async () => {
   resetWalletRiskCache();
   const connection = {
