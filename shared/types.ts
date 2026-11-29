@@ -95,6 +95,13 @@ export interface ActivityEvent {
   description: string;
   /** raw program event fields, already decoded */
   data: Record<string, string | number>;
+  /**
+   * V-4: true when the event identity was decoded from the Anchor event
+   * discriminator in the program data payload; false when the event type was
+   * INFERRED from surrounding program logs and must not be shown to the user
+   * as verified on-chain data.
+   */
+  verified?: boolean;
 }
 
 export interface ResilienceScore {
@@ -192,5 +199,9 @@ export interface WalletIdentity {
 export interface RewardsResponse {
   score: ResilienceScore;
   rewards: LifelineReward[];
+  /**
+   * V-rewards: visit streaks are not tracked by any on-chain or server data
+   * source. Always 0; do not build features on it. (deprecated)
+   */
   streakDays: number;
 }

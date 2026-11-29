@@ -12,9 +12,17 @@ export interface ScoreInput {
   policy: WalletPolicy;
   /** true when the wallet currently has a Pending or Approved recovery request */
   hasActiveRequest: boolean;
-  /** true when the vault has ever held SOL */
-  vaultEverFunded: boolean;
-  /** unix seconds of the last policy change, 0 when unknown */
+  /**
+   * V-rewards: true when the vault holds SOL BEYOND its rent-exempt minimum.
+   * A freshly initialized vault is rent-funded by the program and must not
+   * count as user funding.
+   */
+  vaultFundedBeyondRent: boolean;
+  /**
+   * @deprecated V-rewards: no on-chain account exposes a policy update
+   * timestamp, so this field is UNUSED. Kept for call-site compatibility.
+   * Use policy.policyVersion instead, which IS on-chain data.
+   */
   policyUpdatedAt: number;
   /** current unix seconds */
   now: number;
@@ -30,10 +38,10 @@ export interface ScoreFactor {
 const DAY = 24 * 60 * 60;
 
 export function computeResilienceScore(input: ScoreInput): ResilienceScore {
-  const { policy, hasActiveRequest, vaultEverFunded, policyUpdatedAt, now } = input;
+  const { policy, hasActiveRequest, vaultFundedBeyondRent, policyUpdatedAt, now } = input;
   const factors: ScoreFactor[] = [];
 
-  // --- Guardian breadth -------------------------------------------------
+  // --- Guardian breadth & fault tolerance ---------------------------------
   const guardianCount = policy.guardians.length;
   if (guardianCount === 0) {
     factors.push({
@@ -42,27 +50,42 @@ export function computeResilienceScore(input: ScoreInput): ResilienceScore {
       impact: -1,
       detail: "Without a guardian, nobody can help recover this wallet.",
     });
-  } else if (guardianCount === 1) {
-    factors.push({
-      id: "guardians",
-      label: "Single guardian",
-      impact: -0.6,
-      detail: "One guardian is a single point of failure. Add more trusted guardians.",
-    });
-  } else if (guardianCount >= 4) {
-    factors.push({
-      id: "guardians",
-      label: `${guardianCount} guardians`,
-      impact: 1,
-      detail: "A broad guardian set survives the loss of any single guardian.",
-    });
   } else {
-    factors.push({
-      id: "guardians",
-      label: `${guardianCount} guardians`,
-      impact: 0.5,
-      detail: "A workable guardian set. More guardians means more resilience.",
-    });
+    // V-rewards fault tolerance: the set survives losing
+    // (guardianCount - threshold) guardians. The old classification awarded a
+    // full +1 to any 4+ guardian set even when the threshold made the set
+    // unusable after a single key loss.
+    const toleratedLosses = guardianCount - policy.threshold;
+    if (toleratedLosses <= 0) {
+      factors.push({
+        id: "guardians",
+        label: `Threshold too strict (${policy.threshold} of ${guardianCount})`,
+        impact: -0.6,
+        detail:
+          "The threshold is at or above the guardian count: losing a single guardian key can make recovery permanently impossible.",
+      });
+    } else if (guardianCount === 1) {
+      factors.push({
+        id: "guardians",
+        label: "Single guardian",
+        impact: -0.6,
+        detail: "One guardian is a single point of failure. Add more trusted guardians.",
+      });
+    } else if (guardianCount >= 4) {
+      factors.push({
+        id: "guardians",
+        label: `${guardianCount} guardians (${toleratedLosses} tolerated key losses)`,
+        impact: 1,
+        detail: "A broad guardian set survives the loss of any single guardian.",
+      });
+    } else {
+      factors.push({
+        id: "guardians",
+        label: `${guardianCount} guardians (${toleratedLosses} tolerated key loss)`,
+        impact: 0.5,
+        detail: "A workable guardian set. More guardians means more resilience.",
+      });
+    }
   }
 
   // --- Threshold ratio --------------------------------------------------
@@ -145,33 +168,35 @@ export function computeResilienceScore(input: ScoreInput): ResilienceScore {
     });
   }
 
-  // --- Policy freshness -------------------------------------------------
-  if (policyUpdatedAt > 0) {
-    const ageDays = (now - policyUpdatedAt) / DAY;
-    if (ageDays > 365) {
-      factors.push({
-        id: "policy_age",
-        label: "Policy not reviewed in over a year",
-        impact: -0.2,
-        detail: "Review your guardians and timelock — old guardian keys may be stale.",
-      });
-    } else {
-      factors.push({
-        id: "policy_age",
-        label: "Policy recently reviewed",
-        impact: 0.2,
-        detail: "Your guardian policy has been reviewed recently.",
-      });
-    }
+  // --- Policy freshness ---------------------------------------------------
+  // V-rewards: the previous implementation took a policyUpdatedAt timestamp
+  // that no on-chain account provides, so this factor was dead code
+  // (hardcoded 0). policyVersion IS verifiable on-chain data: any version
+  // above 1 proves the guardian policy was reviewed after initialization.
+  if (policy.policyVersion > 1) {
+    factors.push({
+      id: "policy_freshness",
+      label: `Policy reviewed (version ${policy.policyVersion})`,
+      impact: 0.2,
+      detail: "The guardian policy has been updated since the wallet was created.",
+    });
+  } else {
+    factors.push({
+      id: "policy_freshness",
+      label: "Policy never reviewed",
+      impact: -0.2,
+      detail:
+        "The guardian policy is still the original one. Review your guardians and timelock.",
+    });
   }
 
   // --- Funding ----------------------------------------------------------
-  if (vaultEverFunded) {
+  if (vaultFundedBeyondRent) {
     factors.push({
       id: "funding",
-      label: "Vault has been funded",
+      label: "Vault funded beyond rent",
       impact: 0.1,
-      detail: "The vault has held SOL, so the recovery path has been exercised.",
+      detail: "The vault holds SOL beyond its rent floor, so the recovery path is funded.",
     });
   } else {
     factors.push({
@@ -183,8 +208,14 @@ export function computeResilienceScore(input: ScoreInput): ResilienceScore {
   }
 
   const raw = factors.reduce((sum, factor) => sum + factor.impact, 0);
-  const max = Math.max(1, factors.length);
-  const normalized = raw / max; // -1 .. 1
+  // V-rewards: dividing by the factor COUNT made the top bands unreachable —
+  // the best possible raw impact (+3.6) normalized by 6 factors tops out at
+  // 80, so no wallet could ever reach the "resilient" band. Normalize against
+  // the theoretical best (+3.6) and worst (-2.5) raw sums instead, so every
+  // band is reachable and 100 is attainable by a genuinely strong wallet.
+  const MAX_RAW = 3.6;
+  const MIN_RAW_ABS = 2.5;
+  const normalized = raw >= 0 ? raw / MAX_RAW : raw / MIN_RAW_ABS; // -1 .. 1
   const score = Math.max(0, Math.min(100, Math.round(50 + normalized * 50)));
 
   return {
@@ -207,7 +238,7 @@ export function computeLifelineRewards(
   input: ScoreInput,
   streakDays = 0,
 ): LifelineReward[] {
-  const { policy, hasActiveRequest, vaultEverFunded } = input;
+  const { policy, hasActiveRequest, vaultFundedBeyondRent } = input;
   const guardianCount = policy.guardians.length;
   const threshold = policy.threshold;
 
@@ -256,9 +287,9 @@ export function computeLifelineRewards(
       id: "funded-vault",
       title: "Proof of Life",
       description: "Fund the vault so you can verify the recovery path end to end.",
-      requirement: "Hold SOL in the ReKey vault.",
-      progress: vaultEverFunded ? 100 : 0,
-      earned: vaultEverFunded,
+      requirement: "Hold SOL in the ReKey vault beyond its rent-exempt minimum.",
+      progress: vaultFundedBeyondRent ? 100 : 0,
+      earned: vaultFundedBeyondRent,
       points: 150,
     },
     {
@@ -270,15 +301,11 @@ export function computeLifelineRewards(
       earned: !hasActiveRequest,
       points: 100,
     },
-    {
-      id: "steady-hand",
-      title: "Steady Hand",
-      description: "Check in with ReKey regularly to keep your recovery plan current.",
-      requirement: "Return for seven consecutive days.",
-      progress: Math.min(100, Math.round((streakDays / 7) * 100)),
-      earned: streakDays >= 7,
-      points: 175,
-    },
+    // V-rewards: the "Steady Hand" streak reward was REMOVED. Visit streaks
+    // are not tracked by any on-chain or server data source; the previous
+    // implementation compared against a hardcoded 0, an unsupported claim.
+    // It returns only when a verifiable event ledger exists (see
+    // docs/vibe-reliability-report.md for that design).
   ];
 
   return rewards;

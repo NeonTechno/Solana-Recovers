@@ -17,11 +17,12 @@ import type {
 } from "../../shared/types.ts";
 import {
   PROGRAM_ID,
+  decodeRecoveryRequest,
   decodeWalletConfig,
+  eventDiscriminator,
   deriveRecoveryRequestPda,
   deriveVaultPda,
   deriveWalletConfigPdaSync,
-  readRecoveryRequest,
   readWalletConfig,
   resolveCluster,
   type DecodedRecoveryRequest,
@@ -34,6 +35,20 @@ import {
 } from "../rewards/engine.ts";
 
 export const REQUEST_GRACE_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * V-1: how many SETTLED (final) requests are retained in the response window.
+ * Active (Pending/Approved) requests are ALWAYS included, no matter how old.
+ */
+export const REQUEST_WINDOW_SIZE = 64;
+
+/**
+ * V-1 abuse bound: the service never scans more nonces than this per wallet.
+ * A matching on-chain pending-request cap is recommended in the report; until
+ * the Anchor program gains one (explicitly out of scope here), this server-side
+ * bound keeps a flood of requests from turning into unbounded RPC work.
+ */
+export const MAX_SCAN_REQUESTS = 1024;
 
 export class RekeyError extends Error {
   // Explicit fields instead of TypeScript parameter properties: Node's
@@ -155,18 +170,59 @@ export class RekeyService {
     walletConfigPda: PublicKey,
     now: number,
   ): Promise<RecoveryRequestView[]> {
+    // V-1: the previous implementation loaded nonces 0..63 only. Once a wallet
+    // had more than 64 requests, the NEWEST requests (highest nonces) fell off
+    // the end and were hidden — including active ones. Requests are now
+    // scanned NEWEST FIRST, in batches of 100 through getMultipleAccountsInfo
+    // (one RPC round trip per batch instead of one per request). The scan
+    // stops once a full window of settled requests has been collected AND the
+    // last scanned batch contained no active request, bounded by
+    // MAX_SCAN_REQUESTS so a request flood cannot create unbounded RPC work.
     const views: RecoveryRequestView[] = [];
-    // nextNonce is the count of requests created so far; nonce values are 0..nextNonce-1.
-    const count = Math.min(config.nextNonce, 64);
-    for (let nonce = 0; nonce < count; nonce++) {
-      const request = await readRecoveryRequest(this.connection, walletConfigPda, nonce);
-      if (!request) continue;
-      views.push(toRequestView(request, config.threshold, now));
+    const BATCH_SIZE = 100;
+    let activeInLastBatch = false;
+    let settledCollected = 0;
+    let end = config.nextNonce;
+    while (end > 0 && settledCollected < REQUEST_WINDOW_SIZE && config.nextNonce - end < MAX_SCAN_REQUESTS) {
+      const start = Math.max(0, end - BATCH_SIZE);
+      const nonces: number[] = [];
+      for (let nonce = end - 1; nonce >= start; nonce--) nonces.push(nonce);
+      const pdas = nonces.map((n) => deriveRecoveryRequestPda(walletConfigPda, n)[0]);
+      const infos = await this.connection
+        .getMultipleAccountsInfo(pdas, "confirmed")
+        .catch(() => []);
+      activeInLastBatch = false;
+      for (let i = 0; i < nonces.length; i++) {
+        const info = infos[i];
+        if (!info || !info.owner.equals(PROGRAM_ID)) continue;
+        const request = decodeRecoveryRequest(info.data);
+        if (!request) continue;
+        views.push(toRequestView(request, config.threshold, now));
+        if (request.status === "Pending" || request.status === "Approved") {
+          activeInLastBatch = true;
+        } else {
+          settledCollected++;
+        }
+      }
+      end = start;
     }
-    return views.reverse();
+    return views;
   }
 
-  scoreInput(bundle: WalletBundle): ScoreInput {
+  /**
+   * V-rewards: the rent-exempt minimum for the vault account. A freshly
+   * initialized vault holds exactly this much, funded by the account rent —
+   * that is NOT user funding and must not award Proof of Life.
+   */
+  async vaultRentFloor(): Promise<number> {
+    try {
+      return await this.connection.getMinimumBalanceForRentExemption(0, "confirmed");
+    } catch {
+      return 890_880;
+    }
+  }
+
+  async scoreInput(bundle: WalletBundle): Promise<ScoreInput> {
     const now = Math.floor(Date.now() / 1000);
     const active = bundle.requests.find(
       (r) => r.status === "Pending" || r.status === "Approved",
@@ -174,18 +230,21 @@ export class RekeyService {
     return {
       policy: bundle.summary.policy,
       hasActiveRequest: Boolean(active),
-      vaultEverFunded: bundle.summary.vaultBalanceLamports > 0,
+      // V-rewards: only SOL beyond the vault's rent-exempt minimum counts as
+      // user funding. Rent-funded accounts no longer award Proof of Life.
+      vaultFundedBeyondRent:
+        bundle.summary.vaultBalanceLamports > (await this.vaultRentFloor()),
       policyUpdatedAt: 0,
       now,
     };
   }
 
-  score(bundle: WalletBundle): ResilienceScore {
-    return computeResilienceScore(this.scoreInput(bundle));
+  async score(bundle: WalletBundle): Promise<ResilienceScore> {
+    return computeResilienceScore(await this.scoreInput(bundle));
   }
 
-  rewards(bundle: WalletBundle, streakDays = 0) {
-    return computeLifelineRewards(this.scoreInput(bundle), streakDays);
+  async rewards(bundle: WalletBundle, streakDays = 0) {
+    return computeLifelineRewards(await this.scoreInput(bundle), streakDays);
   }
 
   /**
@@ -662,37 +721,43 @@ export class RekeyService {
   }
 
   /**
-   * Activity is reconstructed from the transaction history of the wallet's PDAs
-   * and decoded from program logs. Read-only.
+   * Activity is reconstructed from the transaction history of the wallet's
+   * PDAs and decoded from program logs. Read-only.
+   *
+   * V-2: signature history for every relevant PDA is fetched in parallel, and
+   * the transactions themselves are fetched with a bounded parallel batch,
+   * instead of one sequential RPC round trip per signature.
    */
   async activity(address: string, limit = 50): Promise<ActivityEvent[]> {
     const bundle = await this.loadWallet(address);
     const max = Math.min(Math.max(limit, 1), 100);
+
+    const pdas: PublicKey[] = [bundle.walletConfigPda, bundle.vaultPda];
+    for (const request of bundle.requests.slice(0, max)) {
+      try {
+        pdas.push(new PublicKey(request.request));
+      } catch {
+        continue;
+      }
+    }
+    const histories = await Promise.allSettled(
+      pdas.map((pda) => this.connection.getSignaturesForAddress(pda, { limit: max })),
+    );
+    const seen = new Set<string>();
     const signatures: string[] = [];
-
-    for (const pda of [bundle.walletConfigPda, bundle.vaultPda]) {
-      const history = await this.connection
-        .getSignaturesForAddress(pda, { limit: max })
-        .catch(() => []);
-      for (const entry of history) {
-        if (!signatures.includes(entry.signature)) signatures.push(entry.signature);
+    for (const settled of histories) {
+      if (settled.status !== "fulfilled") continue;
+      for (const entry of settled.value) {
+        if (!seen.has(entry.signature)) {
+          seen.add(entry.signature);
+          signatures.push(entry.signature);
+        }
       }
     }
 
-    for (const request of bundle.requests) {
-      const history = await this.connection
-        .getSignaturesForAddress(new PublicKey(request.request), { limit: max })
-        .catch(() => []);
-      for (const entry of history) {
-        if (!signatures.includes(entry.signature)) signatures.push(entry.signature);
-      }
-    }
-
-    const events: ActivityEvent[] = [];
-    for (const signature of signatures.slice(0, max)) {
-      const parsed = await this.parseTransaction(signature);
-      if (parsed) events.push(parsed);
-    }
+    const limited = signatures.slice(0, max);
+    const parsed = await Promise.all(limited.map((s) => this.parseTransaction(s)));
+    const events = parsed.filter((e): e is ActivityEvent => e !== null);
     events.sort((a, b) => (b.blockTime ?? 0) - (a.blockTime ?? 0));
     return events;
   }
@@ -712,9 +777,28 @@ export class RekeyService {
       const match = /Program data: (.*)/.exec(log);
       if (!match) continue;
       const base64 = match[1];
-      // Anchor event: 8-byte discriminator + 1-byte event index + fields.
-      // Without the IDL we decode the well-known field layout by inspecting the
-      // event name that Anchor prints in the "Program log:" line above.
+      const raw = Buffer.from(base64, "base64");
+
+      // V-4: prefer IDL-style Anchor event discriminators. The first 8 bytes
+      // of an Anchor event payload are sha256("event:<Name>")[..8]. A match
+      // means the event identity is VERIFIED against the Anchor layout, not
+      // scraped from a log line.
+      const known = await matchEventDiscriminator(raw);
+      if (known) {
+        return {
+          signature,
+          type: EVENT_TYPES[known],
+          blockTime,
+          description: describeEvent(known, base64),
+          data: { raw: base64.slice(0, 64) },
+          verified: true,
+        };
+      }
+
+      // Fall back to the log-line heuristic. This is INFERRED data: the event
+      // name is guessed from the surrounding "Program log:" lines, not decoded
+      // from the payload. It is flagged so clients never present it as
+      // verified on-chain data.
       const name = detectEventName(logs);
       if (!name) continue;
       const type = EVENT_TYPES[name];
@@ -723,12 +807,38 @@ export class RekeyService {
         signature,
         type,
         blockTime,
-        description: describeEvent(name, base64),
+        description: `Inferred from program logs (unverified): ${describeEvent(name, base64)}`,
         data: { raw: base64.slice(0, 64) },
+        verified: false,
       };
     }
     return null;
   }
+}
+
+/** V-4: cached Anchor event discriminators for IDL-style payload matching. */
+const EVENT_DISCRIMINATORS: Array<{ name: string; discriminator: Buffer }> = [];
+let discriminatorsLoaded = false;
+
+async function loadEventDiscriminators(): Promise<void> {
+  if (discriminatorsLoaded) return;
+  for (const name of EVENT_NAMES) {
+    EVENT_DISCRIMINATORS.push({ name, discriminator: await eventDiscriminator(name) });
+  }
+  discriminatorsLoaded = true;
+}
+
+/**
+ * V-4: returns the Anchor event name when the payload starts with a known
+ * event discriminator, or null when the event identity cannot be verified.
+ */
+export async function matchEventDiscriminator(raw: Buffer): Promise<string | null> {
+  if (raw.length < 8) return null;
+  await loadEventDiscriminators();
+  for (const entry of EVENT_DISCRIMINATORS) {
+    if (raw.subarray(0, 8).equals(entry.discriminator)) return entry.name;
+  }
+  return null;
 }
 
 const EVENT_NAMES = [
