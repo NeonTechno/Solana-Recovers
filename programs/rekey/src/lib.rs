@@ -391,7 +391,10 @@ fn expire_recovery_transition(
 }
 
 fn validate_proposed_owner(wallet: &WalletConfig, new_owner: Pubkey) -> Result<()> {
-    require!(new_owner != Pubkey::default(), RecoveryError::InvalidNewOwner);
+    require!(
+        new_owner != Pubkey::default(),
+        RecoveryError::InvalidNewOwner
+    );
     require!(new_owner != wallet.owner, RecoveryError::SameOwner);
     require!(
         !wallet.guardians.contains(&new_owner),
