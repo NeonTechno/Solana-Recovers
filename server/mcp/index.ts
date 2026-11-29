@@ -79,6 +79,20 @@ export const TOOLS = [
       required: ["address"],
     },
   },
+
+  {
+    name: "rekey_scan_wallet_risk",
+    description:
+      "Scan recent public Solana wallet transactions for potentially sensitive token authority changes, account closures, unsolicited token receipts and unfamiliar programs. Firecrawl may enrich unfamiliar program IDs with unverified web references. Read-only and advisory; never signs or submits.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { type: "string", description: "Base58 Solana wallet address to scan." },
+        limit: { type: "integer", description: "Recent transactions to inspect (default 40, maximum 50)." },
+      },
+      required: ["address"],
+    },
+  },
   {
     name: "rekey_get_health",
     description: "Report service health: cluster, program id, RPC reachability and AI configuration.",
@@ -285,6 +299,15 @@ export async function dispatch(
       const address = requireString(args, "address");
       const limit = args.limit === undefined ? 50 : requireInteger(args, "limit");
       return { events: await service.activity(address, limit) };
+    }
+
+    case "rekey_scan_wallet_risk": {
+      const address = requireString(args, "address");
+      const limit = args.limit === undefined ? 40 : requireInteger(args, "limit");
+      if (limit < 1 || limit > 50) {
+        throw new RekeyError("invalid_argument", "limit must be between 1 and 50.", 400);
+      }
+      return await service.scanWalletRisk(address, limit, config);
     }
 
     case "rekey_get_health": {
