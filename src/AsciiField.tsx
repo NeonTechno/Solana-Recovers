@@ -11,8 +11,7 @@ export function AsciiField() {
     if (!canvas || !context) return;
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const narrowScreen = window.matchMedia("(max-width: 760px)");
-    if (reducedMotion.matches || narrowScreen.matches) return;
+    if (reducedMotion.matches) return;
 
     let frame = 0;
     let width = 0;
@@ -21,19 +20,19 @@ export function AsciiField() {
     const columns: Array<{ x: number; y: number; speed: number; glyph: string; alpha: number }> = [];
 
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+      const ratio = Math.min(window.devicePixelRatio || 1, window.innerWidth < 760 ? 1 : 1.35);
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = Math.floor(width * ratio);
       canvas.height = Math.floor(height * ratio);
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       columns.length = 0;
-      const count = Math.min(42, Math.floor(width / 34));
+      const count = Math.min(width < 760 ? 16 : 42, Math.floor(width / (width < 760 ? 30 : 34)));
       for (let index = 0; index < count; index += 1) {
         columns.push({
           x: Math.random() * width,
           y: Math.random() * height,
-          speed: 0.08 + Math.random() * 0.22,
+          speed: (width < 760 ? 0.045 : 0.08) + Math.random() * (width < 760 ? 0.10 : 0.22),
           glyph: GLYPHS[Math.floor(Math.random() * GLYPHS.length)],
           alpha: 0.07 + Math.random() * 0.08,
         });
