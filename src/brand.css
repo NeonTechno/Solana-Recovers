@@ -2829,7 +2829,6 @@ input:focus-visible,
   .rk-hero-primary:hover { transform: none; }
   .intel-dot { animation: none !important; }
   .intel-spinning { animation: none; }
-  .ascii-glyph { transition: none; }
 }
 
 .empty-icon-mark { display: block; color: var(--accent-secondary); }
@@ -2856,3 +2855,32 @@ input:focus-visible,
   .tour-guide-actions { grid-column: 1 / -1; justify-content: flex-end; }
   .tour-guide-actions .secondary-button { padding: 9px 11px; }
 }
+
+.wallet-risk-card { margin: 22px 0; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.wallet-risk-card .panel-heading { margin-bottom: 8px; }
+.wallet-risk-card .panel-heading h3 { margin: 4px 0 0; font: 600 17px var(--font-heading); }
+.risk-intro { max-width: 70ch; margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.risk-result { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.risk-result strong { display: block; color: var(--foreground); font: 600 13px var(--font-heading); }
+.risk-result span { color: var(--muted); font-size: 10px; }
+.risk-result-tag { padding: 5px 8px; border: 1px solid var(--border); border-radius: 999px; text-transform: uppercase; font: 600 8px var(--font-mono) !important; letter-spacing: .08em; }
+.risk-high .risk-result-tag, .severity-high .risk-finding-severity { color: var(--danger); border-color: var(--danger-border); }
+.risk-medium .risk-result-tag, .severity-medium .risk-finding-severity { color: var(--warning); border-color: var(--warning-border); }
+.risk-low .risk-result-tag, .severity-low .risk-finding-severity { color: var(--muted-strong); }
+.risk-findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.risk-finding { display: grid; grid-template-columns: 62px minmax(0,1fr); gap: 12px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.risk-finding-severity { align-self: start; width: fit-content; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; font: 600 8px var(--font-mono); text-transform: uppercase; }
+.risk-finding strong { color: var(--foreground); font-size: 11px; }
+.risk-finding p { margin: 4px 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.risk-finding code { display: block; margin-top: 5px; color: var(--muted-strong); font-size: 9px; overflow-wrap: anywhere; }
+.risk-finding a { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--accent-secondary); font-size: 10px; text-decoration: none; }
+.risk-web-reports { display: grid; gap: 8px; margin-top: 14px; }
+.risk-web-reports > strong { color: var(--foreground); font-size: 11px; }
+.risk-web-reports a { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--foreground); text-decoration: none; background: var(--surface); }
+.risk-web-reports a span { font-size: 10px; font-weight: 600; }
+.risk-web-reports a small { color: var(--muted); font-size: 9px; line-height: 1.5; }
+.risk-no-findings, .risk-footnote, .risk-disclaimer, .risk-cost-note { color: var(--muted); font-size: 9px; line-height: 1.55; }
+.risk-footnote { margin: 12px 0 4px; }
+.risk-disclaimer { margin: 4px 0; }
+.risk-cost-note { margin: 10px 0 0; font-style: italic; }
+@media(max-width:600px) { .wallet-risk-card { padding: 14px; } .risk-result { align-items: flex-start; flex-direction: column; } }
