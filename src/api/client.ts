@@ -11,7 +11,27 @@ import type {
   WalletSummary,
 } from "./types";
 
-export const API_BASE_URL = "http://localhost:8787";
+/**
+ * V-3: the API base URL is configuration, not a hardcoded localhost.
+ *
+ * Resolution order:
+ *   1. VITE_API_BASE_URL build-time env var (set in render.yaml for the
+ *      production static site; optional locally).
+ *   2. In development (vite dev), localhost:8787 so `npm run dev` keeps
+ *      working with zero setup.
+ *   3. In a production build, same-origin: the API is expected on the same
+ *      domain or behind the same reverse proxy as the frontend.
+ */
+function resolveApiBaseUrl(): string {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+  const configured = env.VITE_API_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  if (env.DEV) return "http://localhost:8787";
+  if (typeof window !== "undefined") return window.location.origin;
+  return "http://localhost:8787";
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 const API_TIMEOUT_MS = 15_000;
 
 export class ApiRequestError extends Error {

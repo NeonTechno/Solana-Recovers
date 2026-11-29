@@ -15,7 +15,11 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { RecoveryRequestView, WalletSummary } from "../../shared/types.ts";
+import type {
+  RecoveryAction,
+  RecoveryRequestView,
+  WalletSummary,
+} from "../../shared/types.ts";
 import { loadConfig, type ServerConfig } from "../config.ts";
 import { createConnection } from "../solana/read.ts";
 import { RekeyError, RekeyService } from "../services/rekey.ts";
@@ -111,6 +115,46 @@ export const TOOLS = [
       },
       required: ["address"],
     },
+  },
+  {
+    name: "rekey_preflight_action",
+    description:
+      "Preflight (simulate) a ReKey recovery action: validates arguments against live on-chain state and returns the unsigned, advisoryOnly plan. Read-only: nothing is signed or submitted, and only the user's own wallet can sign the returned plan.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { type: "string", description: "Base58 Solana address of the wallet's initial owner." },
+        action: {
+          type: "string",
+          enum: [
+            "initialize_wallet",
+            "update_recovery_policy",
+            "initiate",
+            "approve",
+            "cancel",
+            "execute",
+            "expire",
+            "withdraw_sol",
+          ],
+          description: "The program instruction to preflight.",
+        },
+        actor: { type: "string", description: "Public key expected to sign the transaction." },
+        nonce: { type: "integer", description: "Recovery request nonce, for approve/cancel/execute/expire." },
+        newOwner: { type: "string", description: "New owner address, for initiate." },
+        guardians: { type: "array", items: { type: "string" }, description: "Guardian addresses, for initialize_wallet / update_recovery_policy." },
+        threshold: { type: "integer", description: "Approval threshold, for initialize_wallet / update_recovery_policy." },
+        delaySeconds: { type: "integer", description: "Timelock in seconds, for initialize_wallet / update_recovery_policy." },
+        amount: { type: "integer", description: "Lamports, for withdraw_sol." },
+        recipient: { type: "string", description: "Recipient, for withdraw_sol." },
+      },
+      required: ["address", "action"],
+    },
+  },
+  {
+    name: "rekey_get_service_readiness",
+    description:
+      "Readiness probe for agents: cluster, program id, RPC reachability and whether the ReKey program is actually deployed on that cluster. Read-only.",
+    inputSchema: { type: "object", properties: {}, required: [] },
   },
 ] as const;
 
@@ -251,6 +295,66 @@ export async function dispatch(
         score: service.score(bundle),
         rewards: service.rewards(bundle),
         streakDays: 0,
+      };
+    }
+
+    case "rekey_preflight_action": {
+      const address = requireString(args, "address");
+      const action = requireString(args, "action");
+      const allowed: RecoveryAction[] = [
+        "initialize_wallet",
+        "update_recovery_policy",
+        "initiate",
+        "approve",
+        "cancel",
+        "execute",
+        "expire",
+        "withdraw_sol",
+      ];
+      if (!allowed.includes(action as RecoveryAction)) {
+        throw new RekeyError("unknown_action", `Unknown recovery action: ${action}`, 400);
+      }
+      const plan = await service.buildPlan(address, action as RecoveryAction, {
+        newOwner: typeof args.newOwner === "string" ? args.newOwner : undefined,
+        nonce: typeof args.nonce === "number" ? args.nonce : undefined,
+        actor: typeof args.actor === "string" ? args.actor : undefined,
+        guardians: Array.isArray(args.guardians) ? (args.guardians as string[]) : undefined,
+        threshold: typeof args.threshold === "number" ? args.threshold : undefined,
+        delaySeconds: typeof args.delaySeconds === "number" ? args.delaySeconds : undefined,
+        amount: typeof args.amount === "number" ? args.amount : undefined,
+        recipient: typeof args.recipient === "string" ? args.recipient : undefined,
+      });
+      return plan;
+    }
+
+    case "rekey_get_service_readiness": {
+      let rpcReachable = false;
+      try {
+        await service["connection"].getSlot("confirmed");
+        rpcReachable = true;
+      } catch {
+        rpcReachable = false;
+      }
+      let programDeployed = false;
+      if (rpcReachable) {
+        try {
+          const info = await service["connection"].getAccountInfo(
+            new PublicKey(config.programId),
+            "confirmed",
+          );
+          programDeployed = info !== null && info.executable;
+        } catch {
+          programDeployed = false;
+        }
+      }
+      return {
+        ok: rpcReachable,
+        cluster: config.cluster,
+        programId: config.programId,
+        rpcReachable,
+        programDeployed,
+        aiConfigured: config.ai.configured,
+        version: "1.0.0",
       };
     }
 

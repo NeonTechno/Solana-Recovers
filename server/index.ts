@@ -27,6 +27,61 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   const service = new RekeyService(connection);
   const app = Fastify({ logger: false });
 
+  // V-2: CORS is an explicit allowlist, never "*". Deployments must set
+  // REKEY_CORS_ORIGINS to the exact frontend origin(s); the frontend and
+  // backend deployment settings have to agree (see render.yaml). Non-browser
+  // clients and same-origin calls send no Origin header and are unaffected.
+  const corsOrigins = config.corsOrigins;
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (!origin) return;
+    if (corsOrigins.includes(origin)) {
+      reply.header("Access-Control-Allow-Origin", origin);
+      reply.header("Vary", "Origin");
+      return;
+    }
+    const body: ApiErrorBody = {
+      error: {
+        code: "origin_not_allowed",
+        message: "This origin is not allowed to call the ReKey API.",
+      },
+    };
+    return reply.status(403).send(body);
+  });
+
+  // V-2: lightweight in-memory rate limiting (per IP, sliding window). The
+  // AI assist endpoint calls an external paid provider and gets the tightest
+  // budget; the plan endpoint validates against live chain state and is next.
+  const rateLimits: Array<{ path: string | null; max: number; windowMs: number }> = [
+    { path: "/api/ai/assist", max: config.rateLimitAiPerMinute, windowMs: 60_000 },
+    { path: "/api/recovery/plan", max: config.rateLimitPlanPerMinute, windowMs: 60_000 },
+    { path: null, max: config.rateLimitPerMinute, windowMs: 60_000 },
+  ];
+  const rateBuckets = new Map<string, { windowStart: number; count: number }>();
+  app.addHook("onRequest", async (request, reply) => {
+    const routePath = request.url.split("?")[0];
+    const limit =
+      rateLimits.find((r) => r.path !== null && r.path === routePath) ??
+      rateLimits[rateLimits.length - 1];
+    const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
+    const now = Date.now();
+    const bucket = rateBuckets.get(key);
+    if (!bucket || now - bucket.windowStart >= limit.windowMs) {
+      rateBuckets.set(key, { windowStart: now, count: 1 });
+      return;
+    }
+    bucket.count += 1;
+    if (bucket.count > limit.max) {
+      const body: ApiErrorBody = {
+        error: {
+          code: "rate_limited",
+          message: "Too many requests. Slow down and try again shortly.",
+        },
+      };
+      return reply.status(429).send(body);
+    }
+  });
+
   app.addHook("onSend", async (_request, reply, payload) => {
     reply.header("X-ReKey-API-Version", API_VERSION);
     return payload;
@@ -54,7 +109,22 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
   });
 
   // ---------------------------------------------------------------- health
-  app.get("/api/health", async () => {
+  // V-2: health checks are CACHED. The previous handler called the RPC and,
+  // when an AI key was configured, an authenticated provider endpoint on
+  // every health poll — expensive, unauthenticated and easily abused. Probe
+  // results are cached for HEALTH_TTL_SECONDS; `time` stays live for probes.
+  const HEALTH_TTL_SECONDS = 30;
+  let healthCache: {
+    at: number;
+    rpcReachable: boolean;
+    programDeployed: boolean;
+    aiReachable: boolean;
+  } | null = null;
+
+  async function probeHealth() {
+    if (healthCache && Date.now() / 1000 - healthCache.at < HEALTH_TTL_SECONDS) {
+      return healthCache;
+    }
     let rpcReachable = false;
     try {
       await connection.getSlot("confirmed");
@@ -92,15 +162,21 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       }
     }
 
+    healthCache = { at: Date.now() / 1000, rpcReachable, programDeployed, aiReachable };
+    return healthCache;
+  }
+
+  app.get("/api/health", async () => {
+    const cached = await probeHealth();
     return {
-      ok: rpcReachable,
+      ok: cached.rpcReachable,
       cluster: config.cluster,
       programId: config.programId,
-      rpcReachable,
-      programDeployed,
+      rpcReachable: cached.rpcReachable,
+      programDeployed: cached.programDeployed,
       ai: {
         configured: config.ai.configured,
-        reachable: aiReachable,
+        reachable: cached.aiReachable,
         model: config.ai.configured ? config.ai.model : undefined,
       },
       version: API_VERSION,
@@ -108,7 +184,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     };
   });
 
-  // ---------------------------------------------------------------- wallet
+  
   app.get<{ Params: { address: string } }>("/api/wallet/:address", async (request, reply) => {
     const bundle = await service.loadWallet(request.params.address);
     return reply.send(bundle.summary);
