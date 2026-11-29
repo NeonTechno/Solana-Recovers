@@ -16,9 +16,10 @@ stateDiagram-v2
     Initiated --> Expired: Request expires
     Approved --> Expired: Request expires
     Timelock --> Expired: Request expires
-    Executed --> [*]
-    Cancelled --> [*]
-    Expired --> [*]
+    Executed --> Closed: Current owner reclaims rent
+    Cancelled --> Closed: Current owner reclaims rent
+    Expired --> Closed: Current owner reclaims rent
+    Closed --> [*]
 ```
 
 ## Guardian approval model
