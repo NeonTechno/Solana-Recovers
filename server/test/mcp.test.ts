@@ -196,12 +196,19 @@ test("rekey_get_recovery_request returns a request or a stable error code", asyn
   assert.equal(errorBody.error.code, "request_not_found");
 });
 
-test("rekey_get_health reports cluster and RPC reachability", async () => {
+test("rekey_get_health reports RPC liveness separately from program deployment", async () => {
   const { mcp } = makeServer();
   const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_get_health", {});
-  const body = parse(result) as { cluster: string; rpcReachable: boolean };
+  const body = parse(result) as {
+    ok: boolean;
+    cluster: string;
+    rpcReachable: boolean;
+    programDeployed: boolean;
+  };
   assert.equal(body.cluster, "devnet");
   assert.equal(body.rpcReachable, true);
+  assert.equal(body.programDeployed, false);
+  assert.equal(body.ok, true);
 });
 
 test("rekey_get_resilience_score returns a bounded score", async () => {
@@ -337,8 +344,14 @@ test("rekey_propose_transaction returns an unsigned advisory proposal", async ()
 test("rekey_get_service_readiness reports program deployment state", async () => {
   const { mcp } = makeServer();
   const result = await callTool({ service: mcp.service, config: mcp.config }, "rekey_get_service_readiness", {});
-  const body = parse(result) as { rpcReachable: boolean; programDeployed: boolean; cluster: string };
+  const body = parse(result) as {
+    ok: boolean;
+    rpcReachable: boolean;
+    programDeployed: boolean;
+    cluster: string;
+  };
   assert.equal(body.rpcReachable, true);
-  assert.equal(typeof body.programDeployed, "boolean");
+  assert.equal(body.programDeployed, false);
+  assert.equal(body.ok, false);
   assert.equal(body.cluster, "devnet");
 });
