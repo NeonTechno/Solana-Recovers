@@ -2667,6 +2667,12 @@ a {
 .nav-item { position: relative; }
 .nav-item.active { color: var(--foreground); background: var(--surface-hover); box-shadow: inset 2px 0 var(--accent); }
 .nav-item.active svg { color: var(--accent); }
+.nav-label-tools { margin-top: 20px; }
+.nav-group-toggle { color: var(--muted); }
+.nav-group-toggle .nav-group-chevron { margin-left: auto; transition: transform var(--duration-fast) var(--ease-out); }
+.nav-group-toggle[aria-expanded="true"] .nav-group-chevron { transform: rotate(180deg); }
+.nav-subitems { display: grid; gap: 4px; margin: 4px 0 0 17px; padding-left: 10px; border-left: 1px solid var(--border); }
+.nav-subitems .nav-item { min-height: 38px; padding-left: 10px; font-size: 12px; }
 
 /* --- Primary action buttons --- */
 .primary-button {
