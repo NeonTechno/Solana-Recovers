@@ -81,14 +81,14 @@ The program instructions currently in source are:
 | `expire_recovery` | Marks a request expired after its expiry time. |
 | `withdraw_sol` | Allows the current owner to withdraw SOL from the program-controlled vault. |
 
-The current program does not yet enforce a one-active-recovery-request-per-wallet invariant. The backend can surface an active-request conflict as an advisory warning, but that warning is not an on-chain authorization rule.
+The program now stores an `active_recovery_nonce` in `WalletConfig` and enforces one active recovery request per wallet. A new request is rejected until the current request is executed, cancelled or expired. The owner can cancel a request made stale by an owner-authorized policy update. This change is in the current feature branch and must pass CI before it is treated as verified.
 
 ## Architecture and trust boundaries
 
 ```mermaid
 flowchart TB
     U[Wallet owner] --> UI[ReKey web application]
-    UI <--> W[Phantom / Solflare wallet]
+    UI <--> W[Phantom / Solflare / WalletConnect]
     UI -->|Read requests and unsigned plans| API[Fastify application API]
     API -->|Read-only chain queries| RPC[Solana RPC]
     MCP[Read-only MCP gateway] -->|Read-only tool queries| RPC
@@ -98,7 +98,7 @@ flowchart TB
     W -->|Explicit user-approved signature and submission| RPC
     RPC <--> P[ReKey Anchor program]
     P -->|Enforces policy and state transitions| RPC
-    NET[Optional public network-status sources] -->|Advisory intelligence| API
+    NET[Firecrawl web intelligence] -->|Advisory references only| API
 ```
 
 ### Trust boundaries
@@ -107,11 +107,11 @@ flowchart TB
 | --- | --- | --- |
 | Anchor program | Owns the wallet configuration, vault rules and recovery state transitions. | The intended enforcement layer for on-chain ownership changes. |
 | User wallet | Reviews and signs transactions. | Only the user-controlled wallet signs; no backend or AI signing. |
-| Web application | Presents wallet, policy, recovery and activity information. | UI state is not proof of on-chain state. |
+| Web application | Presents wallet, policy, recovery, guided onboarding and activity information. | UI state is not proof of on-chain state. |
 | Fastify API | Reads public chain state, validates requests and prepares unsigned plans. | Does not sign or broadcast transactions. |
 | MCP gateway | Exposes wallet and recovery context to compatible agents. | Read-only; no signing, submission or mutation tools. |
 | AI assistant | Explains policy and security context. | Advisory only; cannot approve or execute recovery. |
-| Network intelligence | Retrieves public service-status context when configured. | Advisory signal, not Solana consensus or transaction confirmation. |
+| Wallet risk scanner | Reads recent wallet transactions through Solana RPC and optionally enriches unfamiliar program IDs with Firecrawl search results. | Read-only heuristics and unverified web references; not a scam verdict or safety guarantee. |
 
 The frontend has an explicit review flow: prepare a plan, simulate, request a wallet signature, simulate the signed transaction, and require a separate submit action. A transaction timeout is not proof of rollback; reconcile its signature and on-chain state before retrying.
 
@@ -121,11 +121,11 @@ Status below describes repository evidence, not a claim that a production servic
 
 | Area | Current state |
 | --- | --- |
-| Web application | React 18 + Vite; Phantom/Solflare wallet adapters; Devnet balance and wallet experience. |
+| Web application | React 18 + Vite; Phantom/Solflare wallet adapters and optional WalletConnect Solana adapter (`VITE_WALLETCONNECT_PROJECT_ID`); guided onboarding and simplified Lucide iconography. |
 | Recovery UI | API-backed recovery request and transaction-review surfaces exist. The overview also contains a clearly labelled browser-only demo. |
-| Application API | Fastify service reads Solana state and returns unsigned recovery plans. |
+| Application API | Fastify service reads Solana state, returns unsigned recovery plans, and exposes an opt-in wallet-risk scan (`GET /api/wallet/:address/risk`). |
 | MCP | Twelve read-only tools over local stdio and hosted stateless Streamable HTTP at `POST /mcp`, including an explicit unsigned transaction-proposal tool. |
-| AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
+| Wallet risk scanner | Solana RPC transaction parsing plus optional Firecrawl program-ID web enrichment; user-triggered and read-only. |\n| AI assistant | Advisory responses with deterministic degradation paths; never a transaction authority. |
 | Anchor program | Nine instructions cover wallet initialization, policy updates, guardian recovery, SOL withdrawal and terminal-request rent reclamation; native Rust tests cover the core state transitions. |
 | SBF build | A dedicated GitHub Actions workflow builds the program on Linux and publishes a commit-pinned artifact from `main`; it does not deploy the program. |
 | Local-validator integration | Not yet covered by the current CI workflow; account-constraint and SVM integration tests remain required. |
@@ -133,6 +133,14 @@ Status below describes repository evidence, not a claim that a production servic
 | Independent audit | Not completed. |
 
 The program supports SOL vaults and terminal recovery-request closure with rent returned to the current owner. SPL Token / Token-2022 support and WebAuthn passkey verification are future work. Guardian approvals in the current program use normal Solana transaction signatures.
+
+## Wallet integrations and onboarding
+
+The app includes a four-step getting-started guide and native Lucide icons. Phantom and Solflare remain available. WalletConnect appears when the frontend has a valid public `VITE_WALLETCONNECT_PROJECT_ID` configured. RainbowKit is EVM-only and is not advertised as a Solana connector; see [wallet integration boundaries](docs/security/WALLET_INTEGRATIONS.md).
+
+Passkeys / WebAuthn are **not yet enabled**. A safe production implementation needs server-side verification and durable credential storage bound to the final HTTPS domain. A browser-only passkey check would not be a security feature, and a passkey session is not automatically a Solana transaction signature. See [wallet integration boundaries](docs/security/WALLET_INTEGRATIONS.md).
+
+The Activity view includes an opt-in wallet-risk scan. Solana RPC is the source for transaction history; Firecrawl only searches for unverified web references to unfamiliar program IDs. It does not sign or submit transactions and does not prove that a wallet is safe.
 
 ## Dapp infrastructure workflow
 
