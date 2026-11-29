@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   Activity, ArrowUpRight, Award, BadgeCheck, Bell, Bot, Check, ChevronRight,
-  CircleHelp, Clock3, Copy, Fingerprint, KeyRound, LockKeyhole, LogOut,
+  CircleHelp, Clock3, Copy, Fingerprint, KeyRound, LockKeyhole, LogOut, ChevronDown,
   Menu, Plus, Radio, RefreshCw, Shield, ShieldAlert, ShieldCheck, Users, Wallet,
   X, Zap
 } from "lucide-react";
@@ -36,7 +36,11 @@ function App() {
   const { status: recoveryState, approvals } = recoveryDemo;
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [tourOpen, setTourOpen] = useState(true);
+  const [tourOpen, setTourOpen] = useState(() => {
+    try { return window.localStorage.getItem("rekey.tour.dismissed") !== "true"; }
+    catch { return true; }
+  });
+  const [toolsOpen, setToolsOpen] = useState(false);
   const mobileSidebarRef = useRef<HTMLElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const notificationsButtonRef = useRef<HTMLButtonElement>(null);
@@ -91,9 +95,15 @@ function App() {
 
   const selectTab = (nextTab: Tab) => {
     setTab(nextTab);
+    setToolsOpen(["assistant", "mcp", "rewards"].includes(nextTab));
     setNotificationsOpen(false);
     if (mobileMenu) closeMobileMenu();
   };
+
+  const dismissTour = useCallback(() => {
+    setTourOpen(false);
+    try { window.localStorage.setItem("rekey.tour.dismissed", "true"); } catch { /* storage may be unavailable */ }
+  }, []);
 
   const closeNotifications = useCallback(() => {
     setNotificationsOpen(false);
@@ -194,6 +204,9 @@ function App() {
     { id: "mcp" as Tab, label: "MCP Connect", icon: Radio },
     { id: "rewards" as Tab, label: "Lifeline Rewards", icon: Award },
   ], []);
+  const primaryNavItems = navItems.slice(0, 4);
+  const toolNavItems = navItems.slice(4);
+  const showTools = toolsOpen || toolNavItems.some(item => item.id === tab);
 
   const pageCopy: Record<Tab, { title: string; subtitle: string }> = {
     overview: { title: "A recovery plan for your wallet.", subtitle: "Review who can approve recovery and when changes could take effect." },
@@ -216,12 +229,24 @@ function App() {
         <div className="network-pill"><span className="pulse-dot"/> SOLANA DEVNET <span className="network-tag">TEST</span></div>
         <div className="nav-label">WORKSPACE</div>
         <nav>
-          {navItems.map(item => {
+          {primaryNavItems.map(item => {
             const Icon = item.icon;
             return <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} className={`nav-item ${tab === item.id ? "active" : ""}`} onClick={() => selectTab(item.id)}>
               <Icon size={18}/><span>{item.label}</span>{item.id === "recovery" && recoveryStarted && <i className="nav-indicator" aria-hidden="true"/>}
             </button>;
           })}
+          <div className="nav-label nav-label-tools">MORE</div>
+          <button type="button" className="nav-item nav-group-toggle" aria-expanded={showTools} onClick={() => setToolsOpen(open => !open)}>
+            <Zap size={18}/><span>Tools</span><ChevronDown className="nav-group-chevron" size={15}/>
+          </button>
+          {showTools && <div className="nav-subitems">
+            {toolNavItems.map(item => {
+              const Icon = item.icon;
+              return <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} className={`nav-item ${tab === item.id ? "active" : ""}`} onClick={() => selectTab(item.id)}>
+                <Icon size={17}/><span>{item.label}</span>
+              </button>;
+            })}
+          </div>}
         </nav>
         <div className="sidebar-bottom">
           <div className="security-card">
@@ -267,7 +292,7 @@ function App() {
           </div>
 
           <div className="prototype-warning" role="note"><ShieldAlert size={17}/><div><strong>Live data, clear boundaries</strong><span>Wallet connection and Devnet balance use Solana RPC. API reads are labelled live; the prototype sandbox is simulated. No passkey/WebAuthn support is implemented.</span></div></div>
-          {tourOpen && <TourGuide connected={connected} onNavigate={selectTab} onDismiss={() => setTourOpen(false)} />}
+          {tourOpen && <TourGuide connected={connected} onNavigate={selectTab} onDismiss={dismissTour} />}
           {apiStatus === "offline" && <div className="api-offline-banner" role="status"><CircleHelp size={16} aria-hidden="true" /><span>The ReKey API is offline. Your wallet and Devnet balance remain available; demo recovery has no chain effect.</span><button className="text-action" type="button" onClick={() => { setApiStatus("checking"); void getHealth().then(result => { setHealth(result); setApiStatus(result.ok ? "online" : "offline"); }).catch(() => setApiStatus("offline")); }}>Retry connection</button></div>}
 
           {notice && <div className={`notice-banner notice-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"} aria-live={notice.kind === "error" ? "assertive" : "polite"}><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={15}/></button></div>}
