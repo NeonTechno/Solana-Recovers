@@ -19,7 +19,7 @@ services:
       - key: REKEY_PROGRAM_ID
         value: CuNNoYhAJsGNKZzi7NbEZjVTR2T8GUZyNKMN8SUPzRhS
       - key: REKEY_CORS_ORIGINS
-        value: https://rekey-final-app.onrender.com,https://rekey-final-ui.onrender.com,https://solana-recovers-ui-preview.onrender.com,https://solana-recovers.onrender.com
+        value: https://rekey-final-app.onrender.com,https://rekey-final-ui.onrender.com,https://solana-recovers-ui-preview.onrender.com,https://solana-recovers.onrender.com,http://localhost:6274,http://127.0.0.1:6274
 
   - type: web
     name: rekey-final-app
