@@ -64,7 +64,7 @@ function parse(result: { content: Array<{ text: string }> }): unknown {
   return JSON.parse(result.content[0].text);
 }
 
-test("the gateway advertises exactly the twelve documented tools", () => {
+test("the gateway advertises exactly the thirteen documented tools", () => {
   const names = TOOLS.map((t) => t.name).sort();
   assert.deepEqual(names, [
     "rekey_get_activity",
@@ -73,6 +73,7 @@ test("the gateway advertises exactly the twelve documented tools", () => {
     "rekey_get_recovery_request",
     "rekey_get_resilience_score",
     "rekey_get_rewards",
+    "rekey_scan_wallet_risk",
     "rekey_get_service_readiness",
     "rekey_get_wallet",
     "rekey_get_wallet_health",
@@ -109,6 +110,20 @@ test("every tool declares a JSON schema with a required address where relevant",
       assert.ok(schema.required?.includes("address"), `${tool.name} needs address`);
     }
   }
+});
+
+
+test("rekey_scan_wallet_risk is read-only and returns advisory results", async () => {
+  const { mcp } = makeServer();
+  const result = await callTool(
+    { service: mcp.service, config: mcp.config },
+    "rekey_scan_wallet_risk",
+    { address: OWNER.toBase58(), limit: 10 },
+  );
+  const report = parse(result) as { riskLevel: string; note: string; scannedTransactions: number };
+  assert.equal(report.riskLevel, "no_obvious_signals");
+  assert.equal(report.scannedTransactions, 0);
+  assert.match(report.note, /does not sign or submit/i);
 });
 
 test("rekey_get_wallet returns a wallet summary", async () => {
