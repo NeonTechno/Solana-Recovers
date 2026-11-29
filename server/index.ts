@@ -7,7 +7,7 @@
  */
 
 import Fastify, { type FastifyInstance } from "fastify";
-import { Connection, PublicKey } from "@solana/web3.js";
+import type { Connection } from "@solana/web3.js";
 import type { ApiErrorBody, RecoveryAction } from "../shared/types.ts";
 import { API_VERSION, assertMainnetBlocked, loadConfig, type ServerConfig } from "./config.ts";
 import { createConnection } from "./solana/read.ts";
@@ -38,6 +38,12 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     if (corsOrigins.includes(origin)) {
       reply.header("Access-Control-Allow-Origin", origin);
       reply.header("Vary", "Origin");
+      if (request.method === "OPTIONS") {
+        reply.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        reply.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        reply.header("Access-Control-Max-Age", "600");
+        return reply.status(204).send();
+      }
       return;
     }
     const body: ApiErrorBody = {
@@ -65,6 +71,11 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       rateLimits[rateLimits.length - 1];
     const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
     const now = Date.now();
+    if (rateBuckets.size > 10_000) {
+      for (const [staleKey, staleBucket] of rateBuckets) {
+        if (now - staleBucket.windowStart >= limit.windowMs) rateBuckets.delete(staleKey);
+      }
+    }
     const bucket = rateBuckets.get(key);
     if (!bucket || now - bucket.windowStart >= limit.windowMs) {
       rateBuckets.set(key, { windowStart: now, count: 1 });
@@ -125,26 +136,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     if (healthCache && Date.now() / 1000 - healthCache.at < HEALTH_TTL_SECONDS) {
       return healthCache;
     }
-    let rpcReachable = false;
-    try {
-      await connection.getSlot("confirmed");
-      rpcReachable = true;
-    } catch {
-      rpcReachable = false;
-    }
-
-    // AR-01: a health endpoint that cannot detect that it is talking to a
-    // non-existent program is not a health endpoint. A wrong program id makes
-    // every wallet read 404 while the health check still says "ok".
-    let programDeployed = false;
-    if (rpcReachable) {
-      try {
-        const info = await connection.getAccountInfo(new PublicKey(config.programId), "confirmed");
-        programDeployed = info !== null && info.executable;
-      } catch {
-        programDeployed = false;
-      }
-    }
+    const { rpcReachable, programDeployed } = await service.readiness(config.programId);
 
     let aiReachable = false;
     if (config.ai.configured) {
@@ -194,7 +186,10 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
     "/api/wallet/:address/recovery/requests",
     async (request, reply) => {
       const bundle = await service.loadWallet(request.params.address);
-      return reply.send({ requests: bundle.requests });
+      return reply.send({
+        requests: bundle.requests,
+        requestsTruncated: !bundle.requestsComplete,
+      });
     },
   );
 
@@ -205,19 +200,18 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       if (!Number.isInteger(nonce)) {
         throw new RekeyError("invalid_nonce", "nonce must be an integer.", 400);
       }
-      const bundle = await service.loadWallet(request.params.address);
-      const found = bundle.requests.find((r) => r.nonce === nonce);
-      if (!found) {
-        throw new RekeyError("request_not_found", "No such recovery request.", 404);
-      }
-      return reply.send(found);
+      return reply.send(await service.getRequest(request.params.address, nonce));
     },
   );
 
   app.get<{ Params: { address: string }; Querystring: { limit?: string } }>(
     "/api/wallet/:address/activity",
     async (request, reply) => {
-      const limit = request.query.limit ? Number(request.query.limit) : 50;
+      const rawLimit = request.query.limit;
+      if (rawLimit !== undefined && !/^\d+$/.test(rawLimit)) {
+        throw new RekeyError("invalid_argument", "limit must be a positive integer.", 400);
+      }
+      const limit = rawLimit === undefined ? 50 : Number(rawLimit);
       const events = await service.activity(request.params.address, limit);
       return reply.send({ events });
     },
