@@ -184,6 +184,8 @@ Devnet deployment is a deliberate, human-authorized release step — not an auto
 7. Run a Devnet smoke test using test assets and a dedicated test wallet.
 8. Update application/API configuration only after the deployed program has been independently verified.
 
+The owner-controlled deployment procedure is documented in [the Devnet deployment runbook](docs/DEVNET_DEPLOYMENT.md). It downloads the commit-pinned SBF release, verifies its SHA-256 checksum, checks the program-ID keypair, and requires an explicit `DEPLOY DEVNET` confirmation before submitting a transaction.
+
 Never commit deployment keypairs, wallet secrets, seed phrases or provider API keys.
 
 ### 5. Application infrastructure
@@ -349,6 +351,7 @@ Keep pull requests focused and explain the security implications of protocol cha
 | [DevOps environment](docs/devops-environment.md) | Historical toolchain/deployment readiness snapshot; re-verify versions before use. |
 | [Dev3pack resource review](docs/hackathon-resources.md) | Solana resources and hackathon integration decisions. |
 | [Recovery diagrams](docs/diagrams/RECOVERY_LIFECYCLE.md) | Repository-only lifecycle and guardian approval diagrams. |
+| [Devnet deployment](docs/DEVNET_DEPLOYMENT.md) | Owner-controlled, checksum-verified Devnet deployment procedure. |
 | [Vibe reliability report](docs/vibe-reliability-report.md) | Backend reliability, MCP, AI, event decoding and rewards changes. |
 | [Security review](docs/security-review.html) | Prototype security/readiness review artifact. |
 
