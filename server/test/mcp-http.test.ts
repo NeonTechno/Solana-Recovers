@@ -28,12 +28,19 @@ test("the hosted MCP endpoint serves the read-only tool catalogue over stateless
     assert.ok(names.includes("rekey_preflight_action"));
     assert.equal(names.length, 12);
 
-    const readiness = await client.callTool({
+    const readiness = (await client.callTool({
       name: "rekey_get_service_readiness",
       arguments: {},
-    });
+    })) as {
+      isError?: boolean;
+      content: Array<{ type: string; text?: string }>;
+    };
     assert.equal(readiness.isError, undefined);
-    assert.ok(readiness.content.some((part) => part.type === "text" && part.text.includes('"programDeployed"')));
+    assert.ok(
+      readiness.content.some(
+        (part) => part.type === "text" && typeof part.text === "string" && part.text.includes('"programDeployed"'),
+      ),
+    );
   } finally {
     await client.close().catch(() => undefined);
     await app.close();
