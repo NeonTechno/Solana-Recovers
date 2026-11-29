@@ -575,6 +575,7 @@ function normalizeAction(value: unknown): RecoveryAction {
     value === "cancel" ||
     value === "execute" ||
     value === "expire" ||
+    value === "close_recovery_request" ||
     value === "withdraw_sol"
   ) {
     return value;
