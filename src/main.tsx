@@ -10,7 +10,6 @@ import App from "./App";
 import "./styles.css";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import "./brand.css";
-import "./lifeline-premium.css";
 
 const network = WalletAdapterNetwork.Devnet;
 const endpoint = clusterApiUrl(network);
