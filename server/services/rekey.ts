@@ -821,6 +821,46 @@ export class RekeyService {
         };
       }
 
+      case "close_recovery_request": {
+        const nonce = args.nonce;
+        if (nonce === undefined || !Number.isInteger(nonce) || nonce < 0) {
+          throw new RekeyError("missing_argument", "nonce is required and must be non-negative.", 400);
+        }
+        const request = liveBundle.requests.find((r) => r.nonce === nonce);
+        if (!request) {
+          throw new RekeyError("request_not_found", "No such recovery request.", 404);
+        }
+        if (request.status !== "Cancelled" && request.status !== "Executed" && request.status !== "Expired") {
+          throw new RekeyError(
+            "invalid_state",
+            "Only a cancelled, executed, or expired recovery request can be closed.",
+            409,
+          );
+        }
+        if (liveConfig.owner.toBase58() !== actor) {
+          throw new RekeyError(
+            "unauthorized",
+            "Only the current wallet owner can close a terminal recovery request and reclaim its rent.",
+            409,
+          );
+        }
+        warnings.push("Closing this terminal request is permanent; its rent is refunded to the current wallet owner.");
+        return {
+          ...base,
+          advisoryOnly: true as const,
+          accounts: {
+            walletConfig: liveWalletConfigPda.toBase58(),
+            recoveryRequest: request.request,
+            owner: actor,
+          },
+          args: { nonce },
+          description: `Close terminal recovery request #${nonce} and reclaim its rent`,
+          requiresSignatureFrom: actor,
+          warnings,
+          advisoryWarnings: warnings,
+        };
+      }
+
       default:
         throw new RekeyError("unknown_action", "Unknown recovery action.", 400);
     }
