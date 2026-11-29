@@ -541,6 +541,56 @@ test("AR-03: withdraw_sol is reachable and requires the owner", async () => {
   await server.close();
 });
 
+test("POST /api/recovery/plan only proposes closing terminal requests to the current owner", async () => {
+  const { app, state } = await makeApp();
+  const { walletConfig } = installWallet(state, {
+    initialOwner: OWNER,
+    guardians: [GUARDIAN_A, GUARDIAN_B],
+    threshold: 1,
+    delaySeconds: 3600,
+    nextNonce: 1,
+  });
+  installRequest(state, walletConfig, { nonce: 0, status: "Expired" });
+
+  const allowed = await app.inject({
+    method: "POST",
+    url: "/api/recovery/plan",
+    payload: {
+      wallet: OWNER.toBase58(),
+      action: "close_recovery_request",
+      nonce: 0,
+      actor: OWNER.toBase58(),
+    },
+  });
+  assert.equal(allowed.statusCode, 200);
+  assert.equal(allowed.json().action, "close_recovery_request");
+  assert.equal(allowed.json().requiresSignatureFrom, OWNER.toBase58());
+  assert.ok(allowed.json().accounts.recoveryRequest);
+  assert.ok(allowed.json().warnings.some((warning: string) => warning.includes("rent")));
+
+  const { walletConfig: pendingWallet } = installWallet(state, {
+    initialOwner: NEW_OWNER,
+    guardians: [GUARDIAN_A],
+    threshold: 1,
+    delaySeconds: 3600,
+    nextNonce: 1,
+  });
+  installRequest(state, pendingWallet, { nonce: 0, status: "Pending" });
+  const denied = await app.inject({
+    method: "POST",
+    url: "/api/recovery/plan",
+    payload: {
+      wallet: NEW_OWNER.toBase58(),
+      action: "close_recovery_request",
+      nonce: 0,
+      actor: NEW_OWNER.toBase58(),
+    },
+  });
+  assert.equal(denied.statusCode, 409);
+  assert.equal(denied.json().error.code, "invalid_state");
+  await app.close();
+});
+
 test("AR-03: every program instruction is now a reachable action", async () => {
   const { app: server } = await makeApp();
   const actions = [
@@ -551,6 +601,7 @@ test("AR-03: every program instruction is now a reachable action", async () => {
     "cancel",
     "execute",
     "expire",
+    "close_recovery_request",
     "withdraw_sol",
   ];
   for (const action of actions) {
