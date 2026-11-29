@@ -804,7 +804,9 @@ mod tests {
         let wallet = wallet_config();
         let mut inside_window = recovery_request(&wallet);
         let before_deadline = inside_window.execute_after - 1;
-        assert!(record_guardian_approval(&wallet, &mut inside_window, key(2), before_deadline).is_ok());
+        assert!(
+            record_guardian_approval(&wallet, &mut inside_window, key(2), before_deadline).is_ok()
+        );
 
         let mut at_deadline = recovery_request(&wallet);
         let deadline = at_deadline.execute_after;
