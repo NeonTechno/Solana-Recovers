@@ -10,6 +10,7 @@ import type {
   RecoveryRequestView,
   RewardsResponse,
   WalletSummary,
+  WalletRiskReport,
 } from "./types";
 
 /**
@@ -131,6 +132,10 @@ export function getWalletSummary(address: string, signal?: AbortSignal): Promise
 export async function getActivity(address: string, signal?: AbortSignal): Promise<ActivityEvent[]> {
   const result = await requestJson<{ events: ActivityEvent[] }>(`${walletPath(address)}/activity`, { signal });
   return result.events;
+}
+
+export function getWalletRisk(address: string, signal?: AbortSignal): Promise<WalletRiskReport> {
+  return requestJson<WalletRiskReport>(`${walletPath(address)}/risk?limit=40`, { signal });
 }
 
 export async function getRecoveryRequests(address: string, signal?: AbortSignal): Promise<RecoveryRequestView[]> {
