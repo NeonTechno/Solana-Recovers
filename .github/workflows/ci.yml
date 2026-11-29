@@ -93,5 +93,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Compile program crate
         run: cargo check --manifest-path programs/rekey/Cargo.toml
+      - name: Validate owner-controlled Devnet deployment script
+        run: bash -n scripts/deploy-devnet.sh
       - name: Run policy unit tests
         run: cargo test --manifest-path programs/rekey/Cargo.toml
