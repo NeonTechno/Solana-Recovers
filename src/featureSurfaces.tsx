@@ -19,6 +19,7 @@ import {
   getRecoveryRequests,
   getRewards,
   getWalletSummary,
+  getWalletRisk,
 } from "./api/client";
 import type {
   ApiHealth,
@@ -29,6 +30,7 @@ import type {
   RecoveryPlan,
   RecoveryRequestView,
   RewardsResponse,
+  WalletRiskReport,
 } from "./api/types";
 import { buildRecoveryInstruction } from "./security/recoveryTransaction";
 import { simulateSignedTransaction, type SimulationReview } from "./security/transactionSimulation";
@@ -231,6 +233,69 @@ function transactionExplorerUrl(signature: string, cluster: ApiHealth["cluster"]
   return null;
 }
 
+
+function WalletRiskScanner({ address }: { address: string }) {
+  const [report, setReport] = useState<WalletRiskReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const runScan = async () => {
+    setLoading(true);
+    setError(null);
+    try { setReport(await getWalletRisk(address)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Wallet scan failed. Try again."); }
+    finally { setLoading(false); }
+  };
+
+  const riskLabel = report?.riskLevel === "high" ? "High-priority signals"
+    : report?.riskLevel === "medium" ? "Review these interactions"
+      : report?.riskLevel === "low" ? "Some items need attention"
+        : "No obvious signals in this sample";
+
+  return (
+    <section className="wallet-risk-card" aria-labelledby="wallet-risk-heading">
+      <div className="panel-heading">
+        <div><span className="section-kicker">WALLET SECURITY · SOLANA RPC + FIRECRAWL</span><h3 id="wallet-risk-heading">Scan wallet activity</h3></div>
+        <ShieldAlert size={19} aria-hidden="true" />
+      </div>
+      <p className="risk-intro">Review recent token approvals, authority changes, possible unsolicited tokens and unfamiliar programs. This scan is read-only.</p>
+      <button type="button" className="primary-button" onClick={() => void runScan()} disabled={loading} aria-busy={loading}>
+        {loading ? <><LoaderCircle size={15} className="intel-spinning" /> Scanning recent activity…</> : <><ShieldCheck size={15} /> {report ? "Scan again" : "Scan recent activity"}</>}
+      </button>
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      {report && <>
+        <div className={"risk-result risk-" + report.riskLevel}>
+          <div><strong>{riskLabel}</strong><span>{report.scannedTransactions} transactions reviewed · {report.signaturesChecked} signatures checked</span></div>
+          <span className="risk-result-tag">{report.riskLevel.replace(/_/g, " ")}</span>
+        </div>
+        {report.findings.length > 0 ? <ul className="risk-findings">
+          {report.findings.map(finding => <li key={finding.id} className={"risk-finding severity-" + finding.severity}>
+            <span className="risk-finding-severity">{finding.severity}</span>
+            <div><strong>{finding.title}</strong><p>{finding.detail}</p>
+              {finding.programId && <code>{finding.programId}</code>}
+              {finding.mint && <code>Mint: {finding.mint}</code>}
+              {finding.sourceUrl && <a href={finding.sourceUrl} target="_blank" rel="noreferrer">Open unverified web reference <ExternalLink size={12}/></a>}
+            </div>
+          </li>)}
+        </ul> : <p className="muted-copy risk-no-findings">No obvious risk signals were detected in the scanned sample. This is not a safety guarantee.</p>}
+        {report.externalIntel.available && report.externalIntel.reports.length > 0 && <div className="risk-web-reports">
+          <strong>External references (unverified)</strong>
+          {report.externalIntel.reports.map(item => <a key={item.url} href={item.url} target="_blank" rel="noreferrer"><span>{item.title}</span><small>{item.description}</small></a>)}
+        </div>}
+        <p className="risk-footnote">{report.externalIntel.reason === "not_configured"
+          ? "Firecrawl is not configured on the API; on-chain heuristics are shown without web enrichment."
+          : report.externalIntel.reason === "search_failed"
+            ? "Firecrawl web enrichment was unavailable; the RPC-based findings remain visible."
+            : report.externalIntel.reason === "no_unrecognized_programs"
+              ? "No unfamiliar program IDs needed external web enrichment."
+              : "Firecrawl references are unverified search results, not authoritative scam labels."}</p>
+        <p className="risk-disclaimer">{report.note}</p>
+      </>}
+      <p className="risk-cost-note">Web enrichment runs only when you start a scan and unfamiliar program IDs are found. It may use Firecrawl credits.</p>
+    </section>
+  );
+}
+
 function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProps) {
   const resource = useResource(address, getActivity);
   return (
@@ -239,7 +304,8 @@ function ActivitySurface({ address, health, apiStatus, onNavigate }: SurfaceProp
       {!address ? <WalletPrompt onNavigate={onNavigate} /> : <>
         <div className="surface-toolbar"><ApiBadge status={apiStatus} /><button className="text-action" type="button" onClick={resource.retry} disabled={resource.loading} aria-busy={resource.loading}><RefreshCw size={14} aria-hidden="true" /> Refresh events</button></div>
         <WalletContextNote onNavigate={onNavigate} />
-        {resource.loading && <SkeletonList />}
+        <WalletRiskScanner address={address} />
+        {resource.loading && <SkeletonList />
         {resource.error && resource.errorCode === "wallet_not_found" && <WalletNotConfigured onNavigate={onNavigate} />}
         {resource.error && resource.errorCode !== "wallet_not_found" && <ResourceError error={resource.error} retry={resource.retry} />}
         {!resource.loading && !resource.error && resource.data?.length === 0 && <div className="surface-empty compact-empty"><ShieldCheck size={22} className="empty-icon-mark" aria-hidden="true" /><strong>No activity returned for this wallet</strong><p>If this is a new wallet, that can be expected. Events appear here after the API indexes the ReKey program accounts.</p><button className="secondary-button" type="button" onClick={() => onNavigate("recovery")}>Review recovery <ChevronRight size={15} aria-hidden="true" /></button></div>}
