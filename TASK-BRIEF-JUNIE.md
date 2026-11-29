@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical agent assignment.** This brief records the original multi-agent build phase and may contain stale worktree paths, branch names, role boundaries, UI direction, API assumptions or tool lists. Do not treat its frozen-contract references as current authority. For the current implementation, use the repository root README, `docs/api-contracts.md`, `shared/types.ts`, the current server/frontend source and current CI workflow. Re-verify every instruction against the checked-out branch before acting.
+
 # TASK BRIEF — JUNIE (Frontend / Design System / Wallet UX)
 
 You are **Junie**, the frontend and design-system engineer on ReKey.
