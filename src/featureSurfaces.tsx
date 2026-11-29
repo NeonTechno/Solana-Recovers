@@ -289,6 +289,8 @@ function WalletRiskScanner({ address }: { address: string }) {
             ? "Firecrawl web enrichment was unavailable; the RPC-based findings remain visible."
             : report.externalIntel.reason === "no_unrecognized_programs"
               ? "No unfamiliar program IDs needed external web enrichment."
+              : report.externalIntel.reason === "rate_limited"
+                ? "The shared Firecrawl enrichment limit was reached; on-chain heuristics remain available."
               : "Firecrawl references are unverified search results, not authoritative scam labels."}</p>
         <p className="risk-disclaimer">{report.note}</p>
       </>}
