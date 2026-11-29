@@ -89,7 +89,7 @@ export async function buildServer(options: BuildOptions = {}): Promise<FastifyIn
       rateLimits.find((r) =>
         r.path !== null &&
         (r.path === routePath ||
-          (r.path === "/api/wallet/:address/risk" && /^\\/api\\/wallet\\/[^/]+\\/risk$/.test(routePath)))
+          (r.path === "/api/wallet/:address/risk" && /^\/api\/wallet\/[^/]+\/risk$/.test(routePath)))
       ) ?? rateLimits[rateLimits.length - 1];
     const key = `${limit.max}:${request.ip}:${limit.path ?? "*"}`;
     const now = Date.now();
