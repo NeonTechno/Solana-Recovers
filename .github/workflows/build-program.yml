@@ -1,0 +1,104 @@
+name: Build Solana Program
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rekey-sbf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sbf:
+    name: Anchor SBF build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/solana
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rekey-sbf-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'programs/rekey/Cargo.toml') }}
+
+      - name: Install Solana CLI and SBF platform tools
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Verify toolchain
+        run: |
+          rustc --version
+          cargo --version
+          solana --version
+          cargo build-sbf --version
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compile program crate
+        run: cargo check --manifest-path programs/rekey/Cargo.toml
+
+      - name: Run program policy tests
+        run: cargo test --manifest-path programs/rekey/Cargo.toml
+
+      - name: Build SBF artifact
+        run: |
+          mkdir -p artifacts
+          cargo build-sbf --manifest-path programs/rekey/Cargo.toml
+          cp target/deploy/rekey_program.so artifacts/rekey_program.so
+          sha256sum artifacts/rekey_program.so
+
+      - name: Upload SBF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rekey-program-sbf
+          path: artifacts/rekey_program.so
+          retention-days: 30
+
+  publish-release:
+    name: Publish immutable SBF release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-sbf
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rekey-program-sbf
+          path: artifacts
+
+      - name: Publish commit-pinned release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG="sbf-${GITHUB_SHA:0:12}"
+          TITLE="ReKey SBF build ${GITHUB_SHA:0:12}"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/rekey_program.so --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" artifacts/rekey_program.so \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes "SBF artifact built from commit $GITHUB_SHA. This release is a build artifact, not a deployment or audit attestation."
+          fi
