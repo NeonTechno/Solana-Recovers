@@ -65,9 +65,22 @@ function amount(value: unknown): bigint {
 }
 function parsedInstruction(instruction: unknown): { programId: string; type: string; info: Record<string, unknown> } | null {
   if (!instruction || typeof instruction !== "object") return null;
-  const item = instruction as { programId?: PublicKey; parsed?: unknown };
-  const programId = item.programId?.toBase58?.();
-  if (!programId) return null;
+  const item = instruction as { programId?: unknown; parsed?: unknown };
+  // web3.js parsed and partially-decoded instructions expose programId as a
+  // base58 string. Accept PublicKey too for adapter/test callers, but never
+  // silently drop the normal RPC representation.
+  let programId: string;
+  try {
+    if (typeof item.programId === "string") {
+      programId = new PublicKey(item.programId).toBase58();
+    } else if (item.programId instanceof PublicKey) {
+      programId = item.programId.toBase58();
+    } else {
+      return null;
+    }
+  } catch {
+    return null;
+  }
   if (!item.parsed || typeof item.parsed !== "object") return { programId, type: "", info: {} };
   const parsed = item.parsed as { type?: unknown; info?: unknown };
   const info = parsed.info && typeof parsed.info === "object" ? parsed.info as Record<string, unknown> : {};
