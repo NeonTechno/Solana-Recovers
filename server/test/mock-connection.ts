@@ -155,6 +155,7 @@ export function installWallet(
     threshold: number;
     delaySeconds: number;
     nextNonce: number;
+    activeRecoveryNonce?: number | null;
     policyVersion?: number;
     vaultLamports?: number;
   },
