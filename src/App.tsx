@@ -9,8 +9,9 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { formatSolAmount } from "./formatSolAmount";
 import { initialRecoveryDemo, recoveryDemoReducer } from "./recoveryDemo";
-import { getHealth } from "./api/client";
-import type { ApiHealth } from "./api/types";
+import { ApiRequestError, getHealth, getWalletSummary } from "./api/client";
+import type { ApiHealth, WalletSummary } from "./api/types";
+import { buildRecoveryReadiness } from "./recoveryReadiness";
 import { ActivityView, AssistantView, McpView, RecoveryView, RewardsView } from "./featureSurfaces";
 import { TourGuide } from "./TourGuide";
 
@@ -29,6 +30,8 @@ function App() {
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
   const [health, setHealth] = useState<ApiHealth | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [walletPolicy, setWalletPolicy] = useState<WalletSummary | null>(null);
+  const [policyLoadState, setPolicyLoadState] = useState<"loading" | "configured" | "not_configured" | "unavailable">("loading");
   const [airdropLoading, setAirdropLoading] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [copied, setCopied] = useState(false);
@@ -64,6 +67,36 @@ function App() {
   useEffect(() => {
     setWalletAddress(publicKey?.toBase58() ?? null);
   }, [publicKey]);
+
+  useEffect(() => {
+    if (!walletAddress) {
+      setWalletPolicy(null);
+      setPolicyLoadState("not_configured");
+      return;
+    }
+    if (apiStatus !== "online") {
+      if (apiStatus === "offline") {
+        setWalletPolicy(null);
+        setPolicyLoadState("unavailable");
+      } else {
+        setPolicyLoadState("loading");
+      }
+      return;
+    }
+    const controller = new AbortController();
+    setPolicyLoadState("loading");
+    getWalletSummary(walletAddress, controller.signal)
+      .then(summary => {
+        setWalletPolicy(summary);
+        setPolicyLoadState("configured");
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        setWalletPolicy(null);
+        setPolicyLoadState(error instanceof ApiRequestError && error.code === "wallet_not_found" ? "not_configured" : "unavailable");
+      });
+    return () => controller.abort();
+  }, [walletAddress, apiStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -190,8 +223,12 @@ function App() {
   };
 
   const formattedBalance = useMemo(() => formatSolAmount(balance), [balance]);
-  const completedSetupSteps = connected ? 1 : 0;
-  const setupProgress = (completedSetupSteps / 4) * 100;
+  const readiness = useMemo(
+    () => buildRecoveryReadiness(connected, walletPolicy?.policy ?? null, policyLoadState),
+    [connected, walletPolicy, policyLoadState],
+  );
+  const completedSetupSteps = readiness.completed;
+  const setupProgress = readiness.percent;
   const thresholdMet = recoveryState === "threshold-met";
   const recoveryStarted = recoveryState === "pending" || thresholdMet;
 
@@ -380,14 +417,11 @@ function App() {
             <section className="section-grid">
               <div className="panel recovery-panel">
                 <div className="panel-heading"><div><span className="section-kicker">RECOVERY READINESS</span><h2>Recovery overview</h2></div><span className="panel-icon"><Shield size={18}/></span></div>
-                <div className="readiness-row"><div className="readiness-score">—<small>/100</small></div><div><strong>Not configured on-chain</strong><p>Your recovery policy will be registered when the smart-wallet program is deployed.</p></div></div>
+                <div className="readiness-row"><div className="readiness-score">{readiness.percent}<small>/100</small></div><div><strong>{readiness.headline}</strong><p>{readiness.description}</p></div></div>
                 <div className="progress-track" role="progressbar" aria-label="Recovery setup progress" aria-valuemin={0} aria-valuemax={4} aria-valuenow={completedSetupSteps}><span style={{width:`${setupProgress}%`}}/></div>
                 <div className="readiness-meta"><span>Setup progress</span><strong>{completedSetupSteps} of 4 steps</strong></div>
                 <div className="setup-list">
-                  <div><span className="step-number">01</span><span>Connect a Solana wallet</span><span className={connected ? "step-done" : "step-pending"}>{connected ? "CONNECTED" : "PENDING"}</span></div>
-                  <div><span className="step-number">02</span><span>Register a passkey</span><span className="step-pending">PLANNED</span></div>
-                  <div><span className="step-number">03</span><span>Choose trusted guardians</span><span className="step-pending">PLANNED</span></div>
-                  <div><span className="step-number">04</span><span>Register recovery policy</span><span className="step-pending">PLANNED</span></div>
+                  {readiness.checks.map((step, index) => <div key={step.id}><span className="step-number">{String(index + 1).padStart(2, "0")}</span><span>{step.label}</span><span className={step.status === "complete" ? "step-done" : "step-pending"}>{step.status === "complete" ? "READY" : step.status === "unavailable" ? "UNAVAILABLE" : step.status === "loading" ? "CHECKING" : "PENDING"}</span></div>)}
                 </div>
                 <button className="primary-button full-button" type="button" onClick={() => selectTab("recovery")}>Explore recovery <ChevronRight size={16}/></button>
               </div>
