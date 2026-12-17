@@ -50,7 +50,6 @@ export function buildRecoveryReadiness(
   ];
   const completed = checks.filter(step => step.status === "complete").length;
   const percent = Math.round((completed / checks.length) * 100);
-  const unavailable = checks.some(step => step.status === "unavailable" || step.status === "loading");
   const headline = loadState === "loading"
     ? "Checking your recovery setup"
     : loadState === "unavailable"
